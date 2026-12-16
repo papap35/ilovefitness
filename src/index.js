@@ -1,4 +1,4 @@
-// 肌肌健身 Cloudflare Worker：靜態檔 + /api
+// 麻吉健身 Cloudflare Worker：靜態檔 + /api
 import { HttpError, bad, json, clamp, int, checkToday, addDays, weekKey, DATE_RE, sha256Hex, randomCode } from './util.js';
 import { verifyGoogleIdToken, upsertUser, createSession, getUserId, destroySession } from './auth.js';
 import {
@@ -11,6 +11,7 @@ import { getVapid, pushToUser, isPushEndpoint, rememberOrigin } from './push.js'
 import { sendReminders } from './reminders.js';
 import { checkAchievements, badgeWall } from './achievements.js';
 import { normalizeImport } from './health.js';
+import { SPECIES, FOODS, SHARDS_PER_EGG, MAX_PETS, newPet, feed, onWorkout, dropsFor, addItems, hatchSpecies, petStatus, petLook } from '../public/pets.js';
 
 // 推播（不等它送完，用 waitUntil 在背景跑）
 const notify = (ctx, env, uid, msg, category = 'social') =>
@@ -25,7 +26,7 @@ const offset = env => int(env.APP_TZ_OFFSET_MIN, 480);
 
 /* ---------------- 使用者資料 ---------------- */
 const USER_FIELDS = ['name', 'xp', 'gems', 'freezes', 'xp_boost', 'streak', 'best_streak', 'last_done', 'lost_streak', 'lost_on',
-  'league_tier', 'checkin_day', 'last_checkin', 'imported', 'profile', 'cosmetics', 'tz_offset', 'push_prefs'];
+  'league_tier', 'checkin_day', 'last_checkin', 'imported', 'profile', 'cosmetics', 'tz_offset', 'push_prefs', 'pets', 'inventory'];
 
 async function loadUser(db, id) {
   const u = await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
@@ -33,6 +34,8 @@ async function loadUser(db, id) {
   u.profile = JSON.parse(u.profile || '{}');
   u.cosmetics = JSON.parse(u.cosmetics || '{}');
   u.push_prefs = JSON.parse(u.push_prefs || '{}');
+  u.pets = JSON.parse(u.pets || '{}');
+  u.inventory = JSON.parse(u.inventory || '{}');
   return u;
 }
 
@@ -64,6 +67,31 @@ function publicUser(u, today) {
     checkin: today ? checkinPreview(u, today) : null, checkinRewards: CHECKIN_REWARDS,
     profile: u.profile, cosmetics: u.cosmetics, imported: !!u.imported,
     pushPrefs: { daily: u.push_prefs?.daily !== false, social: u.push_prefs?.social !== false },
+    inventory: { kibble: 0, protein: 0, shard: 0, ...u.inventory },
+  };
+}
+
+/* ---------- 養麻吉 ---------- */
+const rand = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+/** 第一次用到時送一隻柳丁麻吉（已經是「幼幼」，就是原本首頁那隻） */
+function petsOf(u, today) {
+  const P = { active: null, list: [], ...u.pets };
+  if (!P.list.length) {
+    const p = newPet('jiji', 'p' + randomCode(6), today, { xp: 120, full: 70 });
+    P.list = [p]; P.active = p.id;
+  }
+  return P;
+}
+/** 出戰中的麻吉外觀存在 cosmetics.pet，好友列表、排行榜不用多查就畫得出來 */
+function withLook(u, P, today, lastWorkout = u.last_done) {
+  const a = P.list.find(p => p.id === P.active) || P.list[0];
+  return { ...u.cosmetics, pet: petLook(a, today, lastWorkout) };
+}
+function petsView(u, P, today) {
+  return {
+    active: P.active, max: MAX_PETS, shardsPerEgg: SHARDS_PER_EGG,
+    pets: P.list.map(p => ({ ...p, status: petStatus(p, today, u.last_done) })),
+    inventory: { kibble: 0, protein: 0, shard: 0, ...u.inventory },
   };
 }
 
@@ -211,6 +239,14 @@ route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
   const { n: sessionsToday } = await db.prepare('SELECT COUNT(*) AS n FROM workouts WHERE user_id = ? AND date = ? AND mini != ?').bind(uid, today, PARTIAL).first();
   const lastDoneBefore = u.last_done;
   const r = award(u, today, { total, mini, partial, sessionsToday });
+  // 掉落物（中途放棄沒有）；出戰的麻吉記下練了哪些部位
+  const drops = partial ? {} : dropsFor(mini ? 'mini' : 'workout', rand);
+  const P = petsOf(u, today);
+  const ai = P.list.findIndex(p => p.id === P.active);
+  let petBack = false;
+  if (ai >= 0 && !partial) { const w = onWorkout(P.list[ai], reps, today, u.last_done); P.list[ai] = w.pet; petBack = w.back; }
+  Object.assign(r.ch, { inventory: addItems(u.inventory, drops), pets: P });
+  r.ch.cosmetics = withLook(u, P, today, partial ? u.last_done : today);
   const extra = [db.prepare('INSERT INTO workouts (user_id, date, hour, reps, total, mini, xp, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(uid, today, hour, JSON.stringify(reps), total, partial ? PARTIAL : mini ? 1 : 0, r.xp, Date.now())];
   if (r.gems) extra.push(ledger(db, uid, r.gems, r.bonus ? 'workout+milestone' : 'workout'));
@@ -219,7 +255,7 @@ route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
   let friendStreaks = [];
   if (r.streakUp) friendStreaks = await onFirstWorkoutOfDay(env, ctx, u, today);
   const newBadges = await badges(env, u);
-  return { user: publicUser(u, today), event, badges: newBadges, result: { xp: r.xp, gems: r.gems, streakUp: r.streakUp, bonus: r.bonus, boosted: r.boosted, friendStreaks } };
+  return { user: publicUser(u, today), event, badges: newBadges, drops, petBack, result: { xp: r.xp, gems: r.gems, streakUp: r.streakUp, bonus: r.bonus, boosted: r.boosted, friendStreaks } };
 });
 
 // 好友連勝 + 通知還沒動的好友（社交壓力）
@@ -238,8 +274,8 @@ async function onFirstWorkoutOfDay(env, ctx, u, today) {
       stmts.push(inbox(db, f.fid, 'friend-streak', `🤝 你和 ${u.name} 的好友連勝來到 ${streak} 天！`, u.id));
       notify(ctx, env, f.fid, { title: `🤝 好友連勝 ${streak} 天`, body: `你和 ${u.name} 今天都練完了，繼續保持！`, tag: 'ilf-friend', url: '/?tab=friends' });
     } else {
-      stmts.push(inbox(db, f.fid, 'friend-done', `💪 ${u.name} 已經完成今天的訓練了。你呢？肌肌在看喔 👀`, u.id));
-      notify(ctx, env, f.fid, { title: `💪 ${u.name} 已經練完了`, body: f.last_both === addDays(today, -1) ? `你們的 ${f.streak} 天好友連勝就靠你了……` : '你呢？肌肌在看喔 👀', tag: 'ilf-friend', url: '/' });
+      stmts.push(inbox(db, f.fid, 'friend-done', `💪 ${u.name} 已經完成今天的訓練了。你呢？麻吉在看喔 👀`, u.id));
+      notify(ctx, env, f.fid, { title: `💪 ${u.name} 已經練完了`, body: f.last_both === addDays(today, -1) ? `你們的 ${f.streak} 天好友連勝就靠你了……` : '你呢？麻吉在看喔 👀', tag: 'ilf-friend', url: '/' });
     }
   }
   if (stmts.length) await db.batch(stmts);
@@ -273,9 +309,11 @@ route('POST', '/api/checkin', async ({ env, uid, body }) => {
   const { u } = await loadReconciled(env.DB, uid, today);
   const r = checkin(u, today);
   if (!r) throw new HttpError(409, '今天已經簽到過了');
+  const drops = r.day === 7 ? dropsFor('checkin7', rand) : {};
+  if (r.day === 7) r.ch.inventory = addItems(u.inventory, drops);
   await saveUser(env.DB, u, r.ch, [ledger(env.DB, uid, r.gems, `checkin:${r.day}`)]);
   const newBadges = await badges(env, u);
-  return { user: publicUser(u, today), day: r.day, gems: r.gems, freeze: r.freeze, badges: newBadges };
+  return { user: publicUser(u, today), day: r.day, gems: r.gems, freeze: r.freeze, drops, badges: newBadges };
 });
 
 /* ---------- 每日任務 ---------- */
@@ -312,9 +350,10 @@ route('POST', '/api/quests/claim', async ({ env, uid, body }) => {
   }
   const claim = await env.DB.prepare('INSERT OR IGNORE INTO quest_claims (user_id, date, quest_id) VALUES (?, ?, ?)').bind(uid, today, body.id).run();
   if (!claim.meta.changes) throw new HttpError(409, '已經領過了');
-  await saveUser(env.DB, u, { gems: u.gems + gems }, [ledger(env.DB, uid, gems, `quest:${body.id}`)]);
+  const drops = body.id === 'chest' ? dropsFor('chest', rand) : {};
+  await saveUser(env.DB, u, { gems: u.gems + gems, inventory: addItems(u.inventory, drops) }, [ledger(env.DB, uid, gems, `quest:${body.id}`)]);
   const newBadges = await badges(env, u);
-  return { gems, user: publicUser(u, today), badges: newBadges, ...(await questState(env.DB, uid, u, today)) };
+  return { gems, drops, user: publicUser(u, today), badges: newBadges, ...(await questState(env.DB, uid, u, today)) };
 });
 
 /* ---------- 商店 ---------- */
@@ -326,7 +365,7 @@ route('GET', '/api/shop', async ({ env, uid, url }) => {
     items: SHOP.map(it => ({
       ...it,
       owned: owned.includes(it.id),
-      available: it.id === 'freeze' ? u.freezes < MAX_FREEZES : it.id === 'repair' ? !!canRepair(u, today) : it.id === 'boost' ? u.xp_boost < 3 : !owned.includes(it.id),
+      available: it.id === 'freeze' ? u.freezes < MAX_FREEZES : it.id === 'repair' ? !!canRepair(u, today) : it.id === 'boost' ? u.xp_boost < 3 : it.id === 'protein' ? true : !owned.includes(it.id),
     })),
     user: publicUser(u, today),
   };
@@ -341,6 +380,7 @@ route('POST', '/api/shop/buy', async ({ env, uid, body }) => {
   if (it.id === 'freeze') { if (u.freezes >= MAX_FREEZES) throw bad(`最多只能有 ${MAX_FREEZES} 個`); ch.freezes = u.freezes + 1; }
   else if (it.id === 'repair') { if (!canRepair(u, today)) throw bad('現在沒有可以修復的連勝'); Object.assign(ch, repair(u, today)); }
   else if (it.id === 'boost') { if (u.xp_boost >= 3) throw bad('最多囤 3 張'); ch.xp_boost = u.xp_boost + 1; }
+  else if (it.id === 'protein') ch.inventory = addItems(u.inventory, { protein: 1 });
   else {
     const owned = u.cosmetics.owned || [];
     if (owned.includes(it.id)) throw bad('已經有了');
@@ -358,10 +398,11 @@ route('POST', '/api/cosmetics/equip', async ({ env, uid, body }) => {
     if (body.band !== 'red' && !(it && owned.includes(it.id))) throw bad('還沒買');
     c.band = body.band;
   }
-  if ('acc' in body) {
-    const it = SHOP.find(x => x.slot === 'acc' && x.value === body.acc);
-    if (body.acc !== null && !(it && owned.includes(it.id))) throw bad('還沒買');
-    c.acc = body.acc;
+  for (const slot of ['acc', 'body', 'scene']) {
+    if (!(slot in body)) continue;
+    const it = SHOP.find(x => x.slot === slot && x.value === body[slot]);
+    if (body[slot] !== null && !(it && owned.includes(it.id))) throw bad('還沒買');
+    c[slot] = body[slot];
   }
   await saveUser(env.DB, u, { cosmetics: c });
   return { user: publicUser(u) };
@@ -373,7 +414,7 @@ const NUDGES = [
   '{n} 戳了你一下：你今天還沒動喔 👀',
   '{n} 說：我都在等你了，快去運動！',
   '{n} 正盯著你的連勝……不要讓它斷掉 😏',
-  '{n}：肌肌跟我說你今天在偷懶。',
+  '{n}：麻吉跟我說你今天在偷懶。',
   '{n} 戳了你：10 分鐘而已，你可以的！',
 ];
 const CHEERS = ['{n} 幫你加油：今天的你超讚 🔥', '{n} 給你一個讚 👍 繼續保持！', '{n}：被你激勵到了，我也要去練！'];
@@ -508,7 +549,7 @@ route('POST', '/api/push/unsubscribe', async ({ env, uid, body }) => {
 
 route('POST', '/api/push/test', async ({ env, uid }) => {
   const u = await loadUser(env.DB, uid);
-  const r = await pushToUser(env, uid, { title: '肌肌來囉 👋', body: `${u.name}，推播開好了！之後偷懶我會直接找上門 😏`, tag: 'ilf-test', url: '/' });
+  const r = await pushToUser(env, uid, { title: '麻吉來囉 👋', body: `${u.name}，推播開好了！之後偷懶我會直接找上門 😏`, tag: 'ilf-test', url: '/' });
   if (!r.sent && !r.failed) throw bad('這個帳號還沒有裝置開啟推播');
   return r;
 });
@@ -519,6 +560,58 @@ route('POST', '/api/push/prefs', async ({ env, uid, body }) => {
   for (const k of ['daily', 'social']) if (typeof body[k] === 'boolean') prefs[k] = body[k];
   await saveUser(env.DB, u, { push_prefs: prefs });
   return { user: publicUser(u) };
+});
+
+/* ---------- 養麻吉 ---------- */
+async function petAction(env, uid, today, fn) {
+  const u = await loadUser(env.DB, uid);
+  const P = petsOf(u, today);
+  const out = fn(u, P) || {};
+  await saveUser(env.DB, u, { pets: P, inventory: out.inventory || u.inventory, cosmetics: withLook(u, P, today) });
+  return { ...out, ...petsView(u, P, today), user: publicUser(u, today) };
+}
+const findPet = (P, id) => { const p = P.list.find(x => x.id === id); if (!p) throw bad('沒有這隻麻吉'); return p; };
+
+route('GET', '/api/pets', async ({ env, uid, url }) => {
+  const today = checkToday(url.searchParams.get('today'));
+  const u = await loadUser(env.DB, uid);
+  const P = petsOf(u, today);
+  if (!u.pets.list?.length) await saveUser(env.DB, u, { pets: P, cosmetics: withLook(u, P, today) });
+  return { ...petsView(u, P, today), user: publicUser(u, today) };
+});
+route('POST', '/api/pets/feed', async ({ env, uid, body }) => {
+  const today = checkToday(body.today);
+  return petAction(env, uid, today, (u, P) => {
+    const food = String(body.food);
+    if (!FOODS[food]) throw bad('沒有這種食物');
+    if (!(u.inventory[food] > 0)) throw bad(`${FOODS[food].name}吃完了，去運動賺吧`);
+    const p = findPet(P, String(body.pet));
+    const r = feed(p, food, today, u.last_done);
+    if (r.error) throw bad(r.error);
+    P.list[P.list.indexOf(p)] = r.pet;
+    return { inventory: { ...u.inventory, [food]: u.inventory[food] - 1 }, grew: r.grew, stage: r.stage };
+  });
+});
+route('POST', '/api/pets/hatch', async ({ env, uid, body }) => {
+  const today = checkToday(body.today);
+  return petAction(env, uid, today, (u, P) => {
+    if ((u.inventory.shard || 0) < SHARDS_PER_EGG) throw bad(`要 ${SHARDS_PER_EGG} 片蛋碎片才能孵蛋`);
+    if (P.list.length >= MAX_PETS) throw bad(`最多養 ${MAX_PETS} 隻`);
+    const sp = hatchSpecies(P.list.map(p => p.species), rand);
+    const p = newPet(sp, 'p' + randomCode(6), today);
+    P.list.push(p); P.active = p.id;
+    return { inventory: { ...u.inventory, shard: u.inventory.shard - SHARDS_PER_EGG }, hatched: p.id };
+  });
+});
+route('POST', '/api/pets/active', async ({ env, uid, body }) => {
+  const today = checkToday(body.today);
+  return petAction(env, uid, today, (u, P) => { P.active = findPet(P, String(body.pet)).id; });
+});
+route('POST', '/api/pets/rename', async ({ env, uid, body }) => {
+  const today = checkToday(body.today);
+  const name = String(body.name || '').trim().slice(0, 12);
+  if (!name) throw bad('名字不能空白');
+  return petAction(env, uid, today, (u, P) => { findPet(P, String(body.pet)).name = name; });
 });
 
 /* ---------- 成就徽章 ---------- */
@@ -563,7 +656,7 @@ route('POST', '/api/health/import', async ({ env, req, url, body }) => {
     : json({ ...data, message: msg, ...(status >= 400 ? { error: msg } : {}) }, status));
   const m = (req.headers.get('authorization') || '').match(/^Bearer\s+(ilf_[A-Za-z0-9]{20,64})$/);
   const row = m && await env.DB.prepare('SELECT user_id FROM health_tokens WHERE token_hash = ?').bind(await sha256Hex(m[1])).first();
-  if (!row) return reply(401, '❌ 金鑰不對，請到肌肌健身「我的 → iPhone 健康 App」重新複製');
+  if (!row) return reply(401, '❌ 金鑰不對，請到麻吉健身「我的 → iPhone 健康 App」重新複製');
   const u = await loadUser(env.DB, row.user_id);
   const { rows, errors } = normalizeImport(body, u.tz_offset ?? offset(env));
   if (!rows.length) return reply(400, `❌ 沒有收到體重資料${errors.length ? '：' + errors[0] : '，請確認捷徑有把「健康樣本」放進 weight 欄位'}`, { imported: 0, errors });
@@ -582,7 +675,7 @@ route('POST', '/api/health/import', async ({ env, req, url, body }) => {
   if (rows.length > 1) msg += `（共 ${rows.length} 天）`;
   if (latest && prev) {
     const d = Math.round((latest.kg - prev.kg) * 10) / 10;
-    msg += d < 0 ? `\n比上次少 ${-d} kg，肌肌超開心 🥳` : d > 0 ? `\n比上次多 ${d} kg……今天多做一組吧 👀` : '\n持平，穩住！';
+    msg += d < 0 ? `\n比上次少 ${-d} kg，麻吉超開心 🥳` : d > 0 ? `\n比上次多 ${d} kg……今天多做一組吧 👀` : '\n持平，穩住！';
   }
   if (newBadges.length) msg += `\n🏅 解鎖：${newBadges.map(b => b.name + '・' + b.tierName).join('、')}`;
   return reply(200, msg, { ok: true, imported: rows.length, rows, errors, badges: newBadges });

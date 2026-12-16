@@ -3,7 +3,7 @@ import { addDays } from './util.js';
 import { pushToUser } from './push.js';
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
-const DAILY_ALIVE = ['10 分鐘就好，肌肌在等你。', '今天還沒動喔……我一直在看門口。', '現在不動，明天的體重計會說實話。', '我看到你在滑手機了。真的。'];
+const DAILY_ALIVE = ['10 分鐘就好，麻吉在等你。', '今天還沒動喔……我一直在看門口。', '現在不動，明天的體重計會說實話。', '我看到你在滑手機了。真的。', '你不是說我們是麻吉嗎？今天還沒練喔。'];
 const DAILY_NEW = ['今天要重新開始嗎？第一天最難。', '我還在等。一直都在等。', '晚餐吃得開心嗎？10 分鐘把它消掉？', '今天又要放過自己了嗎？'];
 const DANGER = ['還有 2 小時，做個 3 分鐘急救版也好。', '我不哭。我只是……眼睛流汗。快來救我。', '你真的忍心讓它歸零嗎？', '一年後的你，會感謝今晚有動的你。'];
 
@@ -28,7 +28,7 @@ export function decideReminder(u, now = Date.now()) {
     return { col: 'last_remind', date, urgency: 'normal',
       msg: alive
         ? { title: `${u.name}，你的 ${u.streak} 天連勝在等你 🔥`, body: pick(DAILY_ALIVE), tag: 'ilf-daily', url: '/' }
-        : { title: '肌肌在等你 🥺', body: pick(DAILY_NEW), tag: 'ilf-daily', url: '/' } };
+        : { title: '麻吉在等你 🥺', body: pick(DAILY_NEW), tag: 'ilf-daily', url: '/' } };
   }
   return null;
 }

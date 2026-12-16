@@ -101,6 +101,34 @@ ok(st.hasToken && st.lastUsed && st.lastImport.kg === 90.5, '狀態：金鑰已�
 await A.call('POST', '/api/health/token/revoke');
 ok((await shortcut({ weight: 80 })).status === 401, '停用後舊金鑰失效');
 
+// 養麻吉
+let pets = await A.call('GET', `/api/pets?today=${today}`);
+let jj = pets.pets[0];
+ok(pets.pets.length === 1 && jj.species === 'jiji' && pets.active === jj.id && jj.status.stageName === '幼幼', '第一次看到送一隻柳丁麻吉（幼幼）');
+ok(jj.reps.leg === 41 && jj.reps.chest === 15 && jj.reps.core === 40, `出戰的麻吉記下練的部位：${JSON.stringify(jj.reps)}`);
+ok(pets.inventory.kibble >= 4 && pets.inventory.shard >= 1, `訓練掉落和徽章碎片進背包：${JSON.stringify(pets.inventory)}`);
+ok(pets.user.cosmetics.pet?.species === 'jiji', '外觀存在 cosmetics.pet 給好友看');
+const k0 = pets.inventory.kibble;
+let fr = await A.call('POST', '/api/pets/feed', { today, pet: jj.id, food: 'kibble' });
+ok(fr.inventory.kibble === k0 - 1 && fr.pets[0].xp === jj.xp + 12 && fr.pets[0].status.full === Math.min(100, jj.status.full + 25), '餵飯糰：背包 -1、成長 +12、飽足 +25');
+const fail = async (fn, re, m) => { try { await fn(); ok(false, m); } catch (e) { ok(re.test(e.message), `${m}（${e.message.split('→ ')[1]}）`); } };
+if (!fr.inventory.protein) await fail(() => A.call('POST', '/api/pets/feed', { today, pet: jj.id, food: 'protein' }), /400 .*吃完/, '沒有奶昔不能餵');
+await fail(() => A.call('POST', '/api/pets/feed', { today, pet: 'nope', food: 'kibble' }), /400 .*沒有這隻/, '別隻麻吉 → 400');
+await fail(() => A.call('POST', '/api/pets/hatch', { today }), /400 .*碎片/, '碎片不夠不能孵蛋');
+const g0 = (await A.call('GET', `/api/me?today=${today}`)).user.gems;
+const pb = await A.call('POST', '/api/shop/buy', { today, item: 'protein' });
+ok(pb.user.gems === g0 - 40 && pb.user.inventory.protein === fr.inventory.protein + 1, '商店買奶昔 💎40');
+while ((fr = await A.call('GET', `/api/pets?today=${today}`)).pets[0].status.full < 100 && fr.inventory.kibble > 0) await A.call('POST', '/api/pets/feed', { today, pet: jj.id, food: 'kibble' });
+if (fr.pets[0].status.full >= 100) await fail(() => A.call('POST', '/api/pets/feed', { today, pet: jj.id, food: 'protein' }), /400 .*吃飽/, '吃飽了不能再餵');
+await A.call('POST', '/api/pets/rename', { today, pet: jj.id, name: '  胖胖麻吉一號超級長的名字喔  ' });
+pets = await A.call('GET', `/api/pets?today=${today}`);
+ok(pets.pets[0].name === '胖胖麻吉一號超級長的名字', `改名（最多 12 字）：${pets.pets[0].name}`);
+await fail(() => A.call('POST', '/api/pets/rename', { today, pet: jj.id, name: '   ' }), /400/, '空白名字 → 400');
+// 衣服和佈景（孵蛋的成功路徑在 E2E 測）
+await fail(() => A.call('POST', '/api/cosmetics/equip', { body: 'tank' }), /400 .*還沒買/, '沒買的衣服不能穿');
+await fail(() => A.call('POST', '/api/cosmetics/equip', { scene: 'mars' }), /400/, '不存在的佈景 → 400');
+ok((await A.call('POST', '/api/cosmetics/equip', { scene: null })).user.cosmetics.scene === null, '卸下佈景');
+
 // 刪帳號
 await B.call('DELETE', '/api/me');
 ok((await A.call('GET', `/api/friends?today=${today}`)).friends.length === 0, '刪帳號後好友關係一起清掉');

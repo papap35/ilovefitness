@@ -49,16 +49,19 @@ export async function checkAchievements(db, u, now = Date.now()) {
   const got = fresh.filter((_, i) => ins[i].meta.changes);
   if (!got.length) return [];
   const gems = got.reduce((s, b) => s + b.gems, 0);
-  const stmts = [db.prepare('UPDATE users SET gems = gems + ? WHERE id = ?').bind(gems, u.id)];
+  // 每個徽章再送 1 片蛋碎片
+  const stmts = [db.prepare(`UPDATE users SET gems = gems + ?, inventory = json_set(CASE WHEN json_valid(inventory) THEN inventory ELSE '{}' END,
+      '$.shard', COALESCE(json_extract(inventory, '$.shard'), 0) + ?) WHERE id = ?`).bind(gems, got.length, u.id)];
   for (const b of got) {
     stmts.push(db.prepare('INSERT INTO gem_ledger (user_id, delta, reason, created_at) VALUES (?, ?, ?, ?)').bind(u.id, b.gems, `badge:${b.key}`, now));
   }
   const names = got.map(b => `${b.ico}${b.name}・${b.tierName}`).join('、');
   // App 當下會跳慶祝畫面，所以收件匣這則直接標成已讀，只留紀錄
   stmts.push(db.prepare('INSERT INTO inbox (user_id, kind, from_id, body, created_at, read) VALUES (?, ?, NULL, ?, ?, 1)')
-    .bind(u.id, 'badge', `🏅 解鎖新徽章：${names}！獲得 💎 ${gems}`, now));
+    .bind(u.id, 'badge', `🏅 解鎖新徽章：${names}！獲得 💎 ${gems} 和 🧩 ${got.length}`, now));
   await db.batch(stmts);
   u.gems += gems;
+  if (u.inventory) u.inventory = { ...u.inventory, shard: (u.inventory.shard || 0) + got.length };
   return got;
 }
 

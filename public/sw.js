@@ -1,6 +1,6 @@
-// 肌肌健身 Service Worker：離線快取 + 背景提醒
-const VERSION = 'ilf-v5';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'badges.js', 'coach.js', 'manifest.webmanifest',
+// 麻吉健身 Service Worker：離線快取 + 背景提醒
+const VERSION = 'ilf-v7';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'badges.js', 'coach.js', 'pets.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -46,7 +46,7 @@ async function maybeRemind() {
   st.notifiedOn = t;
   await c.put('state.json', new Response(JSON.stringify(st), { headers: { 'content-type': 'application/json' } }));
   const body = (st.streak ? `${st.streak} 天連勝今晚就要斷了！` : '') + GUILT[Math.floor(Math.random() * GUILT.length)];
-  await self.registration.showNotification(`${st.name || ''}，肌肌在等你 🥺`, {
+  await self.registration.showNotification(`${st.name || ''}，麻吉在等你 🥺`, {
     body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'ilf-daily', renotify: true,
   });
   if (self.navigator.setAppBadge) self.navigator.setAppBadge(1).catch(() => {});
@@ -58,7 +58,7 @@ self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
   e.waitUntil((async () => {
-    await self.registration.showNotification(d.title || '肌肌健身', {
+    await self.registration.showNotification(d.title || '麻吉健身', {
       body: d.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
       tag: d.tag || 'ilf', renotify: true, vibrate: [120, 60, 120],
       data: { url: d.url || './' },
