@@ -35,7 +35,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: 安裝 Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
       - name: Playwright
         run: npx playwright test
       - name: 上傳報告與截圖

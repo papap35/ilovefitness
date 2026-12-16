@@ -104,6 +104,9 @@ label.f { display: block; font-weight: 700; margin: 12px 0 4px; font-size: 14px;
 input, select { width: 100%; font: inherit; font-size: 17px; padding: 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--soft); color: var(--ink); }
 input:focus, select:focus { outline: none; border-color: var(--blue); }
 input[type=range] { padding: 0; background: none; border: 0; accent-color: var(--green); }
+/* iPhone Safari 的時間／日期欄位不吃 width:100%、高度和對齊也不一樣，要拿掉原生外觀自己畫 */
+input[type=time], input[type=date] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; min-height: 52px; line-height: 1.4; text-align: left; }
+input[type=time]::-webkit-date-and-time-value, input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.4em; }
 .seg { display: flex; gap: 8px; }
 .seg label { flex: 1; text-align: center; border: 2px solid var(--line); border-radius: 12px; padding: 10px 4px; font-weight: 700; cursor: pointer; font-size: 14px; }
 .seg input { display: none; }

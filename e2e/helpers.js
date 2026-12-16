@@ -29,6 +29,11 @@ export async function prepare(page, state) {
     localStorage.setItem('ilf-hide-push', '1');
     // 不真的出聲，只記下要講的話給測試檢查
     window.__said = [];
+    // Linux 上的 WebKit 沒有語音合成：補一個假的，讓 iPhone Safari 的跑版測試也能走完訓練流程
+    if (!window.speechSynthesis) {
+      window.SpeechSynthesisUtterance ||= class { constructor(t) { this.text = t; } };
+      window.speechSynthesis = { speak() {}, cancel() {}, pause() {}, resume() {}, getVoices: () => [], speaking: false, pending: false, addEventListener() {}, onvoiceschanged: null };
+    }
     if (window.speechSynthesis) window.speechSynthesis.speak = u => { if (u.text.trim()) window.__said.push({ text: u.text, lang: u.lang, pitch: u.pitch, rate: u.rate }); };
   }, state ?? null);
 }
@@ -114,6 +119,13 @@ export async function expectNoLayoutBreak(page, label) {
         const h = Math.min(A.r.bottom, B.r.bottom) - Math.max(A.r.top, B.r.top);
         if (w > 3 && h > 3) out.push(`重疊：${desc(A.e)} 和 ${desc(B.e)}（${Math.round(w)}×${Math.round(h)}）`);
       }
+    }
+    // 輸入框不能超出所在的卡片（iPhone Safari 的時間欄位常常會）
+    for (const el of all.filter(e => e.matches('input:not([type=radio]):not([type=checkbox]):not([type=hidden]), select, textarea'))) {
+      const box = el.parentElement.getBoundingClientRect(), ps = getComputedStyle(el.parentElement), r = el.getBoundingClientRect();
+      const inner = { l: box.left + parseFloat(ps.paddingLeft) + parseFloat(ps.borderLeftWidth), r: box.right - parseFloat(ps.paddingRight) - parseFloat(ps.borderRightWidth) };
+      if (r.left < inner.l - 2 || r.right > inner.r + 2) out.push(`輸入框超出外框：${desc(el)} x=${Math.round(r.left)}..${Math.round(r.right)}，外框 ${Math.round(inner.l)}..${Math.round(inner.r)}`);
+      if (el.matches('input:not([type=range]), select') && r.height < 40) out.push(`輸入框太扁：${desc(el)} 高 ${Math.round(r.height)}`);
     }
     // 彈出視窗
     const sheet = document.querySelector('.msheet');
