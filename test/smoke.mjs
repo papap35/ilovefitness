@@ -1,0 +1,75 @@
+// 對本機 wrangler dev 跑一次完整流程：node test/smoke.mjs [http://localhost:8787]
+const BASE = process.argv[2] || 'http://localhost:8787';
+const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+function client(name) {
+  let cookie = '';
+  const call = async (method, path, body) => {
+    const r = await fetch(BASE + path, { method, headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
+    const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+    const j = await r.json();
+    if (!r.ok) throw new Error(`${name} ${method} ${path} → ${r.status} ${j.error}`);
+    return j;
+  };
+  return { call, login: () => call('POST', '/api/auth/dev', { name }) };
+}
+const ok = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('✓', m); };
+const A = client('阿胖' + Date.now() % 1000), B = client('小瘦' + Date.now() % 1000);
+await A.login(); await B.login();
+let me = await A.call('GET', `/api/me?today=${today}`);
+ok(me.user.gems === 50 && me.user.streak === 0, '新使用者 50 鑽石、0 連勝');
+
+// 匯入訪客進度
+const imp = await A.call('POST', '/api/me/import', { today, state: { xp: 300, gems: 120, streak: 0, profile: { height: 172, goal: 75, difficulty: 2 }, weights: [{ date: today, kg: 92 }] } });
+ok(imp.imported && imp.user.xp === 300 && imp.user.gems === 120, '匯入訪客進度');
+ok(!(await A.call('POST', '/api/me/import', { today, state: { xp: 9999 } })).imported, '不能重複匯入');
+
+// 簽到
+const ci = await A.call('POST', '/api/checkin', { today });
+ok(ci.day === 1 && ci.gems === 10 && ci.user.gems === 130, '簽到第 1 天 +10');
+await A.call('POST', '/api/checkin', { today }).then(() => ok(false, '重複簽到應失敗'), () => ok(true, '不能重複簽到'));
+
+// 好友
+const fa = await A.call('GET', `/api/friends?today=${today}`);
+const rq = await B.call('POST', '/api/friends/request', { code: fa.friendCode });
+ok(rq.status === 'pending', 'B 送出好友邀請');
+let fl = await A.call('GET', `/api/friends?today=${today}`);
+ok(fl.incoming.length === 1, 'A 收到邀請');
+await A.call('POST', '/api/friends/respond', { id: fl.incoming[0].id, accept: true });
+fl = await A.call('GET', `/api/friends?today=${today}`);
+ok(fl.friends.length === 1 && !fl.friends[0].doneToday, '成為好友');
+const bId = fl.friends[0].id;
+await A.call('POST', '/api/friends/poke', { id: bId, kind: 'nudge', today });
+await A.call('POST', '/api/friends/poke', { id: bId, kind: 'nudge', today }).then(() => ok(false, ''), () => ok(true, '一天只能戳一次'));
+const bi = await B.call('GET', '/api/inbox');
+ok(bi.messages.some(m => m.kind === 'nudge'), 'B 收到戳一下：' + bi.messages.find(m => m.kind === 'nudge').body);
+
+// 訓練
+const w = await A.call('POST', '/api/workouts', { today, hour: 8, reps: { squat: 36, pushup: 15, plank: 40 } });
+ok(w.result.streakUp && w.user.streak === 1 && w.result.xp === 91 + 30 + 1, `A 完成訓練 +${w.result.xp} XP 連勝 1`);
+const w2 = await B.call('POST', '/api/workouts', { today, hour: 20, reps: { jack: 40 } });
+ok(w2.result.friendStreaks[0]?.streak === 1, 'A、B 同一天都運動 → 好友連勝 1');
+ok((await A.call('GET', '/api/inbox')).messages.some(m => m.kind === 'friend-streak'), 'A 收到好友連勝通知');
+
+// 任務
+let q = await A.call('GET', `/api/quests?today=${today}`);
+console.log('  今日任務：', q.quests.map(x => `${x.text} ${x.progress}/${x.goal}`).join('、'));
+const done = q.quests.filter(x => x.progress >= x.goal);
+for (const x of done) q = await A.call('POST', '/api/quests/claim', { today, id: x.id });
+ok(q.quests.filter(x => x.claimed).length === done.length, `領取 ${done.length} 個完成的任務`);
+
+// 商店
+const before = (await A.call('GET', `/api/me?today=${today}`)).user.gems;
+const buy = await A.call('POST', '/api/shop/buy', { today, item: 'freeze' });
+ok(buy.user.freezes === 1 && buy.user.gems === before - 100, '買連勝凍結 -100 鑽石');
+await A.call('POST', '/api/shop/buy', { today, item: 'acc-crown' }).then(() => ok(false, ''), e => ok(/不夠/.test(e.message), '鑽石不夠買皇冠'));
+
+// 排行榜 / 聯賽
+const lb = await A.call('GET', '/api/leaderboard/friends');
+ok(lb.members.length === 2 && lb.members[0].me, '好友週排行：A 第一');
+const lg = await A.call('GET', '/api/league');
+ok(lg.joined && lg.members.length >= 2, `聯賽：${lg.tierIcon} ${lg.tierName}，組內 ${lg.members.length} 人`);
+
+// 刪帳號
+await B.call('DELETE', '/api/me');
+ok((await A.call('GET', `/api/friends?today=${today}`)).friends.length === 0, '刪帳號後好友關係一起清掉');
+console.log('\nALL OK');

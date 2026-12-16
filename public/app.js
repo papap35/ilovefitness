@@ -1,5 +1,6 @@
 // 肌肌健身 — 會情勒、會數次數、會講話的健身 PWA
-// 純前端、無建置步驟。資料存在 localStorage。
+// 純前端、無建置步驟。訪客資料存在 localStorage；登入後以 Cloudflare 上的伺服器為準。
+import { api, config, renderGoogleButton } from './api.js';
 
 /* ================= 工具 ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -21,6 +22,9 @@ const DEFAULTS = {
   history: {},            // 'YYYY-MM-DD': {xp, reps:{id:n}, sessions, frozen}
   weights: [],            // [{date, kg}]
   notifiedOn: null,
+  account: null,           // 登入後伺服器回傳的使用者
+  outbox: [],              // 離線時還沒送出的訓練
+  unread: 0, pendingFriends: 0,
   settings: { voice: true, countVoice: true, rate: 1.05, sens: 1, vibrate: true, notify: false },
 };
 let S = load();
@@ -143,7 +147,13 @@ function currentMood() {
 }
 
 /* ================= 吉祥物 SVG ================= */
-function mascot(mood = 'normal') {
+const BAND = { red: '#ff4b4b', blue: '#1cb0f6', pink: '#ff86c8', gold: '#ffc800' };
+const ACC = {
+  glasses: `<g><rect x="54" y="80" width="40" height="24" rx="9" fill="#222"/><rect x="106" y="80" width="40" height="24" rx="9" fill="#222"/><path d="M94 88 h12" stroke="#222" stroke-width="5"/><path d="M62 86 l10 0" stroke="#fff" stroke-width="3" opacity=".5"/></g>`,
+  cap: `<path d="M44 74 Q100 4 156 74 Q100 58 44 74z" fill="#1cb0f6"/><path d="M146 70 q34 -4 46 10 q-24 6 -50 0z" fill="#1899d6"/><circle cx="100" cy="26" r="5" fill="#1899d6"/>`,
+  crown: `<path d="M66 44 L72 12 L88 30 L100 4 L112 30 L128 12 L134 44 Z" fill="#ffc800" stroke="#e0a800" stroke-width="3" stroke-linejoin="round"/><circle cx="100" cy="32" r="5" fill="#ff4b4b"/><circle cx="80" cy="36" r="3.5" fill="#1cb0f6"/><circle cx="120" cy="36" r="3.5" fill="#58cc02"/>`,
+};
+function mascot(mood = 'normal', cos = S.account?.cosmetics) {
   const eyes = {
     happy: `<path d="M62 92 q12 -14 24 0" /><path d="M114 92 q12 -14 24 0" />`,
     normal: `<circle cx="74" cy="92" r="13" fill="#fff" stroke="none"/><circle cx="126" cy="92" r="13" fill="#fff" stroke="none"/>
@@ -180,10 +190,11 @@ function mascot(mood = 'normal') {
     ${arms}
     <path d="M100 30 C150 30 172 70 172 112 C172 156 140 178 100 178 C60 178 28 156 28 112 C28 70 50 30 100 30z" fill="${face}"/>
     <ellipse cx="100" cy="140" rx="44" ry="32" fill="#ffd08a"/>
-    <path d="M36 72 Q100 46 164 72 L166 86 Q100 60 34 86z" fill="#ff4b4b"/>
-    <path d="M160 74 l22 -8 -4 14z M160 80 l20 6 -10 8z" fill="#ff4b4b"/>
+    <path d="M36 72 Q100 46 164 72 L166 86 Q100 60 34 86z" fill="${BAND[cos?.band] || BAND.red}"/>
+    <path d="M160 74 l22 -8 -4 14z M160 80 l20 6 -10 8z" fill="${BAND[cos?.band] || BAND.red}"/>
     <circle cx="56" cy="114" r="9" fill="#ff6b6b" opacity=".35"/><circle cx="144" cy="114" r="9" fill="#ff6b6b" opacity=".35"/>
     <g fill="none" stroke="#3c3c3c" stroke-width="5" stroke-linecap="round">${eyes}${mouth}</g>
+    ${ACC[cos?.acc] || ''}
   </svg>`;
 }
 const moodAnim = { happy: 'bounce', normal: 'bounce', worried: 'shake', sad: 'droop', cry: 'droop', angry: 'shake' };
@@ -325,13 +336,14 @@ function confetti(n = 40) {
 
 function render() {
   if (view === 'workout') return renderWorkout();
-  const v = { onboard: vOnboard, home: vHome, stats: vStats, settings: vSettings, finish: vFinish }[view] || vHome;
-  app.innerHTML = v() + (['home', 'stats', 'settings'].includes(view) ? tabs() : '');
-  if (view === 'stats') drawWeightChart();
+  const v = { onboard: vOnboard, home: vHome, league: vLeague, friends: vFriends, shop: vShop, me: vMe, finish: vFinish }[view] || vHome;
+  app.innerHTML = v() + (TABS.some(t => t[0] === view) ? tabs() : '');
+  afterRender[view]?.();
 }
+const TABS = [['home', '🏠', '今天'], ['league', '🏆', '聯賽'], ['friends', '👥', '好友'], ['shop', '💎', '商店'], ['me', '👤', '我的']];
 function tabs() {
-  const t = [['home', '🏠', '今天'], ['stats', '📊', '紀錄'], ['settings', '⚙️', '設定']];
-  return `<nav class="tabs">${t.map(([k, i, n]) => `<button data-act="tab" data-v="${k}" class="${view === k ? 'on' : ''}"><i>${i}</i>${n}</button>`).join('')}</nav>`;
+  const badge = { friends: S.pendingFriends };
+  return `<nav class="tabs">${TABS.map(([k, i, n]) => `<button data-act="tab" data-v="${k}" class="${view === k ? 'on' : ''}"><i>${i}${badge[k] ? `<em class="dot">${badge[k]}</em>` : ''}</i>${n}</button>`).join('')}</nav>`;
 }
 function topbar() {
   const lv = levelOf(S.xp);
@@ -340,6 +352,7 @@ function topbar() {
     <span class="gem">💎 ${S.gems}</span>
     <span class="ice">🧊 ${S.freezes}</span>
     <span class="lv">Lv.${lv}</span>
+    ${S.account ? `<button class="bell" data-act="inbox">🔔${S.unread ? `<em class="dot">${S.unread}</em>` : ''}</button>` : ''}
   </div>`;
 }
 
@@ -358,7 +371,8 @@ function vOnboard() {
     <label class="f">每天幾點提醒你？</label><input name="reminder" type="time" value="20:00">
     <p class="small mute">每天大約 8–15 分鐘。手機帶在身上，肌肌會自己幫你數次數、用語音陪你練。</p>
     <button class="btn">開始被肌肌盯</button>
-  </form>`;
+  </form>
+  <div class="card center"><p class="small mute">已經有帳號？換手機也能接著練</p><div class="gbtn" id="gbtn-onb"></div></div>`;
 }
 
 /* ---------- 首頁 ---------- */
@@ -371,14 +385,16 @@ function vHome() {
   return `${topbar()}
   <div class="hero"><div class="mascot ${moodAnim[m.mood]}">${mascot(m.mood)}</div><div class="bubble ${m.cls}">${esc(m.text)}</div></div>
   ${installBanner()}
+  ${onlineHomeTop()}
   <div class="card ${doneToday() ? '' : 'hot'}">
-    <div class="row between"><h2>今日任務</h2>${doneToday() ? '<span class="tag g">✅ 已完成</span>' : `<span class="tag o">約 ${estMinutes(plan)} 分鐘</span>`}</div>
+    <div class="row between"><h2>今日訓練</h2>${doneToday() ? '<span class="tag g">✅ 已完成</span>' : `<span class="tag o">約 ${estMinutes(plan)} 分鐘</span>`}</div>
     <ul class="plan">${plan.map(p => { const e = EX[p.id]; return `<li><span class="ico">${e.ico}</span>
       <div class="grow">${e.name}<div class="how">${modeLabel(e)}</div></div>
       <span>${p.sets} × ${p.target}${e.unit || ''}</span></li>`; }).join('')}</ul>
     <button class="btn ${doneToday() ? 'blue' : ''}" data-act="start">${doneToday() ? '再練一次（多拿經驗）' : '開始今天的訓練'}</button>
     ${doneToday() ? '' : `<div class="center"><button class="link" data-act="start-mini">今天真的沒力？做 3 分鐘急救版保住連勝</button></div>`}
   </div>
+  ${onlineHomeBottom()}
   <div class="card">
     <div class="row between"><h3>這週</h3><span class="small mute">最佳連勝 ${S.bestStreak} 天</span></div>
     <div class="week">${week.map(d => { const h = S.history[d] || {}; const dn = h.sessions > 0, fr = h.frozen && !dn;
@@ -415,7 +431,7 @@ function vStats() {
   const today = dstr();
   const start = addDays(today, -28 - new Date(today + 'T12:00').getDay());
   const cells = Array.from({ length: 35 }, (_, i) => addDays(start, i));
-  return `${topbar()}
+  return `
   <div class="card">
     <h2>體重</h2>
     <div class="grid2" style="margin:8px 0">
@@ -466,7 +482,7 @@ function drawWeightChart() {
 function vSettings() {
   const p = S.profile || {}, st = S.settings;
   const notifState = !('Notification' in window) ? '這個瀏覽器不支援' : Notification.permission === 'granted' ? '已開啟' : Notification.permission === 'denied' ? '被封鎖了，請到瀏覽器設定打開' : '尚未開啟';
-  return `${topbar()}
+  return `
   <form id="prof" class="card">
     <h2>個人資料</h2>
     <label class="f">名字</label><input name="name" value="${esc(p.name)}" maxlength="12">
@@ -503,7 +519,7 @@ function vSettings() {
     <h2>資料</h2>
     <div class="row"><button class="btn ghost" data-act="export">匯出備份</button><button class="btn red" data-act="reset">全部重來</button></div>
   </div>
-  <p class="center small mute">肌肌健身 v1・資料只存在你的手機裡</p>`;
+  <p class="center small mute">肌肌健身 v2・${S.account ? '資料已同步到雲端' : '訪客模式：資料只存在這支手機'}</p>`;
 }
 
 /* ---------- 完成 ---------- */
@@ -522,6 +538,8 @@ function vFinish() {
     </div>
     ${r.levelUp ? `<div class="card hot"><b>🎉 升級到 Lv.${levelOf(S.xp)}！</b><div class="small mute">之後的訓練會稍微變難一點點</div></div>` : ''}
     ${r.bonus ? `<div class="card hot"><b>${esc(r.bonus)}</b></div>` : ''}
+    ${r.boosted ? '<div class="card hot"><b>⚡ 雙倍經驗券生效！</b></div>' : ''}
+    ${(r.friendStreaks || []).map(f => `<div class="card"><b>🤝 和 ${esc(f.name)} 的好友連勝 ${f.streak} 天！</b></div>`).join('')}
     <button class="btn" data-act="home">繼續</button>
   </div>`;
 }
@@ -667,14 +685,21 @@ function finishWorkout(partial = false) {
   S.xp += xp; S.gems += gems;
   event = null; moodCache = null;
   save();
+  const payload = { today, hour: new Date().getHours(), reps: W.reps, mini: W.mini, partial };
   if (partial) {
     W = null; view = 'home'; render();
-    toast(`只拿到 ${xp} XP，連勝沒有算喔 😢`, 3000);
+    toast('今天的連勝沒有算喔 😢', 3000);
+    submitWorkout(payload).then(() => render());
     return;
   }
   lastResult = { xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini,
     line: pick(['今天的你，打敗了昨天的你。', '脂肪：我會記住這一天的。', '明天也要來喔，我會想你的。', '你看，其實沒有那麼難嘛！']) };
   W = null; view = 'finish'; render();
+  submitWorkout(payload).then(r => {
+    if (!r) return;
+    Object.assign(lastResult, { xp: r.result.xp, gems: r.result.gems, bonus: r.result.bonus || lastResult.bonus, boosted: r.result.boosted, friendStreaks: r.result.friendStreaks });
+    if (view === 'finish') render();
+  });
   confetti();
   Voice.say(`全部完成！${streakUp ? `連勝${S.streak}天！` : ''}你今天超棒，肌肌以你為榮！`, true);
 }
@@ -799,6 +824,7 @@ const actions = {
   mclose: () => modal(''),
   'mclose-bg': (el, e) => { if (e.target === el) modal(''); },
   'buy-freeze': () => {
+    if (S.account) return buy('freeze');
     if (S.gems < 100) { toast('寶石不夠，去運動賺吧 💎'); return; }
     S.gems -= 100; S.freezes++; save(); render(); toast('買到一個連勝凍結 🧊');
   },
@@ -854,11 +880,13 @@ app.addEventListener('submit', e => {
   } else if (e.target.id === 'prof') {
     Object.assign(S.profile, { name: f.name.trim() || S.profile.name, height: +f.height || S.profile.height, goal: +f.goal || S.profile.goal, difficulty: +f.difficulty || S.profile.difficulty, reminder: f.reminder || S.profile.reminder });
     moodCache = null; save(); toast('已儲存 ✅');
+    if (S.account) api('/me', { method: 'PATCH', body: { name: S.profile.name, profile: S.profile } }).then(r => applyUser(r.user)).catch(e => toast(e.message));
   } else if (e.target.id === 'wform') {
     const kg = +f.kg; if (!(kg > 20 && kg < 400)) return toast('這個數字怪怪的');
     const prev = S.weights.at(-1)?.kg;
     S.weights = S.weights.filter(w => w.date !== dstr()); S.weights.push({ date: dstr(), kg });
     save(); render();
+    if (S.account) api('/weights', { method: 'POST', body: { today: dstr(), kg } }).then(() => { questsCache = null; }).catch(() => {});
     toast(prev == null ? '記好了！' : kg < prev ? `比上次少 ${(prev - kg).toFixed(1)} kg！肌肌超開心 🥳` : kg > prev ? `多了 ${(kg - prev).toFixed(1)} kg……今天多做一組吧 👀` : '持平，穩住！');
   }
 });
@@ -866,6 +894,398 @@ app.addEventListener('change', e => {
   const k = e.target.dataset.set; if (!k) return;
   S.settings[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value;
   save(); if (e.target.type === 'range') render();
+});
+
+/* ================= 線上功能（Cloudflare 後端） ================= */
+let backend = null;          // null=還不知道, true/false
+let syncing = null;
+let questsCache = null;
+let inboxShown = false;
+let leagueTab = 'league';
+
+function applyUser(u) {
+  if (!u) return;
+  S.account = u;
+  Object.assign(S, { xp: u.xp, gems: u.gems, freezes: u.freezes, streak: u.streak, bestStreak: u.bestStreak, lastDone: u.lastDone, lostStreak: u.lostStreak });
+  const sp = Object.fromEntries(Object.entries(u.profile || {}).filter(([, v]) => v != null));
+  S.profile = { difficulty: 1, reminder: '20:00', ...(S.profile || {}), ...sp, name: u.name };
+  moodCache = null;
+  save();
+}
+
+function syncAccount() {
+  return (syncing ||= (async () => {
+    try {
+      const c = await config();
+      backend = c.available;
+      if (!backend) return;
+      await flushOutbox();
+      const r = await api(`/me?today=${dstr()}`);
+      applyUser(r.user);
+      if (r.event) {
+        event = r.event;
+        if (r.event.type === 'frozen') r.event.dates.forEach(d => { S.history[d] = { ...(S.history[d] || {}), frozen: true }; });
+      }
+      S.unread = r.unread; S.pendingFriends = r.pendingFriends; save();
+      if (S.pendingAdd) {
+        const code = S.pendingAdd; S.pendingAdd = null; save();
+        try { const x = await api('/friends/request', { method: 'POST', body: { code } }); toast(x.status === 'accepted' ? `你和 ${x.name} 已經是好友了 🤝` : `已送出好友邀請給 ${x.name} 👋`); }
+        catch (e) { toast(e.message); }
+      }
+      if (view === 'onboard' && S.profile) view = 'home';
+      if (!W && ['home', 'league', 'friends', 'shop'].includes(view)) render();
+      if (r.unread && view === 'home' && !inboxShown && !W) showInbox();
+    } catch (e) {
+      if (e.status === 401) {
+        if (S.account) { S.account = null; save(); if (!W && view !== 'finish') render(); }
+        if (S.pendingAdd) toast('登入後就會自動加這位好友 👥', 3500);
+      }
+    } finally { syncing = null; }
+  })());
+}
+
+async function submitWorkout(p) {
+  if (!S.account) return null;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await api('/workouts', { method: 'POST', body: p });
+      applyUser(r.user); questsCache = null;
+      return r;
+    } catch (e) {
+      if (e.status === 409) continue;
+      if (!e.status || e.status >= 500) { S.outbox.push(p); save(); toast('離線中，連上網路後會自動同步 ☁️'); }
+      else toast(e.message);
+      return null;
+    }
+  }
+  return null;
+}
+async function flushOutbox() {
+  while (S.outbox.length) {
+    try { await api('/workouts', { method: 'POST', body: S.outbox[0] }); }
+    catch (e) { if (!e.status || e.status >= 500 || e.status === 401 || e.status === 409) return; /* 其他 4xx（例如太舊）就丟掉 */ }
+    S.outbox.shift(); save();
+  }
+}
+
+async function onLoggedIn(r) {
+  // 第一次登入：把訪客模式的進度帶上去（伺服器只接受一次）
+  if (S.profile || S.xp) {
+    try {
+      await api('/me/import', { method: 'POST', body: { today: dstr(), state: {
+        xp: S.xp, gems: S.gems, streak: S.streak, bestStreak: S.bestStreak, lastDone: S.lastDone, freezes: S.freezes,
+        profile: S.profile, weights: S.weights, history: S.history } } });
+    } catch { /* 沒關係 */ }
+  }
+  modal('');
+  await syncAccount();
+  toast(r.created ? '歡迎加入！肌肌會在雲端繼續盯著你 ☁️' : '歡迎回來 👋 肌肌等你很久了');
+  if (view === 'onboard' && S.profile) view = 'home';
+  render();
+}
+
+async function buy(item) {
+  try {
+    const r = await api('/shop/buy', { method: 'POST', body: { today: dstr(), item } });
+    applyUser(r.user); fanfare(); toast('購買成功 ✨'); render();
+  } catch (e) { toast(e.message); }
+}
+
+function ago(ts) {
+  const m = Math.floor((Date.now() - ts) / 60000);
+  return m < 1 ? '剛剛' : m < 60 ? `${m} 分鐘前` : m < 1440 ? `${Math.floor(m / 60)} 小時前` : `${Math.floor(m / 1440)} 天前`;
+}
+const MSG_ICON = { nudge: '👉', cheer: '👏', 'friend-request': '👋', friend: '🤝', 'friend-done': '💪', 'friend-streak': '🤝', league: '🏆' };
+async function showInbox() {
+  inboxShown = true;
+  try {
+    const r = await api('/inbox');
+    const unread = r.messages.filter(m => !m.read);
+    const nudged = unread.some(m => m.kind === 'nudge' || m.kind === 'friend-done');
+    modal(`<div class="mascot ${nudged ? 'shake' : 'bounce'}">${mascot(nudged ? 'worried' : 'happy')}</div>
+      <h2 class="center">🔔 ${unread.length ? `${unread.length} 則新訊息` : '訊息'}</h2>
+      <div class="inbox">${r.messages.length ? r.messages.map(m => `<div class="msg ${m.read ? '' : 'new'}"><span>${MSG_ICON[m.kind] || '💬'}</span>
+        <div class="grow">${esc(m.body)}<div class="small mute">${ago(m.created_at)}</div></div></div>`).join('') : '<p class="center mute">還沒有訊息</p>'}</div>
+      <button class="btn" data-act="mclose">${nudged && !doneToday() ? '好啦我去運動' : '知道了'}</button>`);
+    const n = unread.find(m => m.kind === 'nudge');
+    if (n) Voice.say(n.body);
+    if (unread.length) { await api('/inbox/read', { method: 'POST' }); S.unread = 0; save(); $('.bell .dot')?.remove(); }
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- 首頁卡片 ---------- */
+function onlineHomeTop() {
+  const a = S.account;
+  if (!a) return '';
+  let h = '';
+  if (a.canRepair && a.lostStreak) h += `<div class="card hot"><div class="row"><div style="font-size:36px">🩹</div>
+    <div class="grow"><b>救回你的 ${a.lostStreak} 天連勝</b><div class="small mute">斷掉 2 天內還來得及……肌肌幫你保留著。</div></div>
+    <button class="btn small orange" data-act="buy" data-item="repair">💎 350</button></div></div>`;
+  const c = a.checkin;
+  if (c) h += `<div class="card ${c.done ? '' : 'hot'}"><div class="row between"><h3>📅 每日簽到</h3><span class="small mute">連續 7 天送 🧊</span></div>
+    <div class="ck">${a.checkinRewards.map((g, i) => {
+      const d = i + 1, st = d < c.day || (c.done && d === c.day) ? 'got' : d === c.day ? 'now' : '';
+      return `<div class="${st}"><b>${st === 'got' ? '✓' : d === 7 ? '🎁' : '💎'}</b><span>${g}${d === 7 ? '+🧊' : ''}</span></div>`; }).join('')}</div>
+    ${c.done ? '<p class="small mute center" style="margin:6px 0 0">今天簽到過了，明天記得回來 👋</p>' : `<button class="btn blue" data-act="checkin">簽到領 💎 ${a.checkinRewards[c.day - 1]}</button>`}</div>`;
+  return h;
+}
+function onlineHomeBottom() {
+  if (S.account) return `<div class="card" id="quests"><h3>🎯 每日任務</h3><p class="small mute">載入中…</p></div>`;
+  if (backend === false) return '';
+  return `<div class="card center"><b>🔓 登入 Google 解鎖更多</b>
+    <p class="small mute">每日簽到・每日任務・好友互戳・每週聯賽・鑽石商店・肌肌造型・雲端備份</p>
+    <button class="btn blue" data-act="tab" data-v="me">去登入</button></div>`;
+}
+async function loadQuests() {
+  const el = $('#quests');
+  if (!el || !S.account) return;
+  try {
+    if (!questsCache || questsCache.date !== dstr()) questsCache = { date: dstr(), ...(await api(`/quests?today=${dstr()}`)) };
+  } catch { el.innerHTML = '<h3>🎯 每日任務</h3><p class="small mute">離線中，連上網路再看看</p>'; return; }
+  const q = questsCache;
+  el.innerHTML = `<div class="row between"><h3>🎯 每日任務</h3><span class="small mute">每天 0 點更新</span></div>
+    ${q.quests.map(x => `<div class="quest"><span class="qi">${x.ico}</span>
+      <div class="grow"><div>${esc(x.text)}</div><div class="prog thin"><i style="width:${(x.progress / x.goal) * 100}%"></i></div></div>
+      ${x.claimed ? '<span class="tag g">已領</span>' : x.progress >= x.goal ? `<button class="btn small" data-act="claim" data-id="${x.id}">💎 ${x.gems}</button>` : `<span class="tag">${x.progress}/${x.goal}・💎${x.gems}</span>`}</div>`).join('')}
+    <div class="chest">${q.chest.claimed ? '🎉 今天的寶箱開過了' : q.chest.ready
+      ? `<button class="btn orange" data-act="claim" data-id="chest">🎁 開寶箱 💎 ${q.chest.gems}</button>`
+      : `🎁 3 個任務都領完可以開寶箱（💎 ${q.chest.gems}）`}</div>`;
+}
+
+/* ---------- 共用 ---------- */
+function loginWall(ico, title, desc) {
+  if (backend === false) return `<div class="card center"><div style="font-size:50px">${ico}</div><h2>${title}</h2><p class="small mute">這個功能需要部署到 Cloudflare 才能使用。</p></div>`;
+  return `<div class="card center"><div class="mascot bounce" style="margin:0 auto">${mascot('normal')}</div>
+    <h2>${ico} ${title}</h2><p class="small mute">${desc}</p><div class="gbtn" id="gbtn-wall"></div></div>`;
+}
+async function mountGoogle(id) {
+  const el = document.getElementById(id);
+  if (!el || S.account) return;
+  renderGoogleButton(el, onLoggedIn, e => toast(e.message));
+  const c = await config();
+  if (c.devLogin && !document.getElementById('devlogin-form')) {
+    const f = document.createElement('form');
+    f.id = 'devlogin-form'; f.className = 'row'; f.style.marginTop = '10px';
+    f.innerHTML = '<input name="name" placeholder="開發測試帳號名字" required maxlength="20"><button class="btn small ghost">開發登入</button>';
+    el.after(f);
+  }
+}
+function rankRows(ms, L) {
+  const n = ms.length;
+  return `<div class="ranks">${ms.map(m => {
+    let sep = '';
+    if (L && m.rank === L.promote + 1) sep = '<div class="zone up">⬆ 以上升級 ⬆</div>';
+    if (L?.demoteEnabled && m.rank === n - L.demote + 1) sep += '<div class="zone down">⬇ 以下降級 ⬇</div>';
+    return sep + `<div class="rk ${m.me ? 'me' : ''}"><b class="no t${m.rank}">${m.rank}</b><span class="mini">${mascot(m.xp > 0 ? 'happy' : 'sad', m.cosmetics)}</span>
+      <div class="grow"><b>${esc(m.name)}</b>${m.me ? ' <span class="tag">你</span>' : ''}<div class="small mute">🔥 ${m.streak}</div></div><b>${m.xp} XP</b></div>`;
+  }).join('')}</div>`;
+}
+
+/* ---------- 聯賽 ---------- */
+function vLeague() {
+  if (!S.account) return topbar() + loginWall('🏆', '每週聯賽', '和同段位的 30 個人比這週的經驗值。前 7 名升級、最後 5 名降級，前三名有鑽石。從青銅一路爬到鑽石聯賽！');
+  return `${topbar()}<div class="seg2"><button data-act="lgtab" data-t="league" class="${leagueTab === 'league' ? 'on' : ''}">聯賽</button>
+    <button data-act="lgtab" data-t="friends" class="${leagueTab === 'friends' ? 'on' : ''}">好友排行</button></div>
+    <div id="lg"><p class="center mute">載入中…</p></div>`;
+}
+async function loadLeague() {
+  const el = $('#lg');
+  if (!el) return;
+  try {
+    if (leagueTab === 'friends') {
+      const r = await api('/leaderboard/friends');
+      el.innerHTML = '<p class="small mute center">本週經驗值・每週一 0 點重置</p>' + rankRows(r.members);
+      return;
+    }
+    const L = await api('/league');
+    const left = Math.max(0, L.endsAt - Date.now()), d = Math.floor(left / 864e5), hh = Math.floor((left % 864e5) / 36e5);
+    let h = `<div class="tiers">${L.tiers.map((t, i) => `<span class="${i === L.tier ? 'on' : i < L.tier ? 'past' : ''}" title="${t.name}">${t.icon}</span>`).join('')}</div>
+      <h2 class="center">${L.tierIcon} ${L.tierName}聯賽</h2>
+      <p class="center small mute">還剩 ${d} 天 ${hh} 小時・前 ${L.promote} 名升級${L.demoteEnabled ? `・後 ${L.demote} 名降級` : ''}・前三名 💎 ${L.rewards.join(' / ')}</p>`;
+    h += L.joined ? rankRows(L.members, L)
+      : `<div class="card center"><div class="mascot shake" style="margin:0 auto">${mascot('worried')}</div><b>你這週還沒上榜</b>
+         <p class="small mute">完成一次訓練就會自動加入本週聯賽。別人已經在練了喔……</p><button class="btn" data-act="tab" data-v="home">去運動</button></div>`;
+    el.innerHTML = h;
+  } catch (e) { el.innerHTML = `<p class="center mute">${esc(e.message)}</p>`; }
+}
+
+/* ---------- 好友 ---------- */
+function vFriends() {
+  if (!S.account) return topbar() + loginWall('👥', '好友互相監督', '加好友後可以看誰今天還沒動、互戳、加油。兩個人同一天都有運動，還會累積好友連勝！');
+  return `${topbar()}<div id="fr"><p class="center mute">載入中…</p></div>`;
+}
+async function loadFriends() {
+  const el = $('#fr');
+  if (!el) return;
+  try {
+    const r = await api(`/friends?today=${dstr()}`);
+    S.pendingFriends = r.incoming.length; save();
+    el.innerHTML = `<div class="card"><div class="row between"><div><div class="small mute">我的好友代碼</div><div class="code">${r.friendCode}</div></div>
+        <button class="btn small blue" data-act="share-code" data-code="${r.friendCode}">📤 邀請朋友</button></div>
+        <form id="addf" class="row" style="margin-top:12px"><input name="code" placeholder="輸入朋友的代碼" maxlength="6" autocapitalize="characters" autocomplete="off" required><button class="btn small">加好友</button></form></div>
+      ${r.incoming.length ? `<div class="card hot"><h3>好友邀請</h3>${r.incoming.map(f => `<div class="fr"><span class="mini">${mascot('happy', f.cosmetics)}</span>
+        <div class="grow"><b>${esc(f.name)}</b></div><button class="btn small" data-act="respond" data-id="${f.id}" data-ok="1">接受</button>
+        <button class="btn small ghost" data-act="respond" data-id="${f.id}">略過</button></div>`).join('')}</div>` : ''}
+      <div class="card"><h3>好友（${r.friends.length}）</h3>
+      ${r.friends.length ? r.friends.map(f => `<div class="fr"><span class="mini">${mascot(f.doneToday ? 'happy' : 'sad', f.cosmetics)}</span>
+        <div class="grow" data-act="friend-menu" data-id="${f.id}" data-name="${esc(f.name)}"><b>${esc(f.name)}</b> <span class="small">${f.tierIcon} Lv.${f.level}</span>
+          <div class="small ${f.doneToday ? 'okc' : 'warnc'}">${f.doneToday ? '✅ 今天練完了' : '😴 今天還沒動'}・🔥${f.streak}${f.friendStreak ? `・🤝 好友連勝 ${f.friendStreak}` : ''}</div></div>
+        ${f.doneToday
+          ? `<button class="btn small ${f.cheered ? 'ghost' : 'orange'}" data-act="poke" data-kind="cheer" data-id="${f.id}" ${f.cheered ? 'disabled' : ''}>${f.cheered ? '已加油' : '👏 加油'}</button>`
+          : `<button class="btn small ${f.nudged ? 'ghost' : 'red'}" data-act="poke" data-kind="nudge" data-id="${f.id}" ${f.nudged ? 'disabled' : ''}>${f.nudged ? '已戳' : '👉 戳他'}</button>`}</div>`).join('')
+        : '<p class="small mute">還沒有好友。把代碼分享出去，找人一起被肌肌情勒吧！</p>'}</div>
+      ${r.outgoing.length ? `<p class="small mute center">等待回覆：${r.outgoing.map(f => esc(f.name)).join('、')}</p>` : ''}`;
+    if (S.pendingFriends === 0) $('nav.tabs .dot')?.remove();
+  } catch (e) { el.innerHTML = `<p class="center mute">${esc(e.message)}</p>`; }
+}
+
+/* ---------- 商店 ---------- */
+function vShop() {
+  if (!S.account) return topbar() + loginWall('💎', '鑽石商店', '用運動、簽到、任務、聯賽賺來的鑽石，買連勝凍結、連勝修復、雙倍經驗券，還有肌肌的新造型！');
+  return `${topbar()}<div class="card center"><div class="mascot bounce" style="margin:0 auto">${mascot('happy')}</div>
+    <h2>💎 ${S.gems}</h2><p class="small mute">運動、簽到、任務、聯賽前三名都能賺鑽石</p></div><div id="shop"><p class="center mute">載入中…</p></div>`;
+}
+async function loadShop() {
+  const el = $('#shop');
+  if (!el) return;
+  try {
+    const r = await api(`/shop?today=${dstr()}`);
+    applyUser(r.user);
+    const cos = S.account.cosmetics || {};
+    const item = i => {
+      let btn;
+      if (i.slot && i.owned) {
+        const on = cos[i.slot] === i.value;
+        btn = `<button class="btn small ${on ? 'ghost' : 'blue'}" data-act="equip" data-slot="${i.slot}" data-value="${on ? (i.slot === 'band' ? 'red' : '') : i.value}">${on ? '卸下' : '裝備'}</button>`;
+      } else btn = `<button class="btn small" data-act="buy" data-item="${i.id}" ${i.available && S.gems >= i.price ? '' : 'disabled'}>💎 ${i.price}</button>`;
+      const extra = i.id === 'freeze' ? `（目前 ${S.freezes}/2）` : i.id === 'boost' && S.account.xpBoost ? `（剩 ${S.account.xpBoost} 張）` : i.id === 'repair' && !i.available ? '（目前沒有斷掉的連勝）' : '';
+      return `<div class="shopi"><span class="si">${i.ico}</span><div class="grow"><b>${i.name}</b><div class="small mute">${i.desc}${extra}</div></div>${btn}</div>`;
+    };
+    el.innerHTML = `<div class="card"><h3>道具</h3>${r.items.filter(i => !i.slot).map(item).join('')}</div>
+      <div class="card"><h3>肌肌造型</h3>${r.items.filter(i => i.slot).map(item).join('')}</div>`;
+  } catch (e) { el.innerHTML = `<p class="center mute">${esc(e.message)}</p>`; }
+}
+
+/* ---------- 我的 ---------- */
+function vMe() { return `${topbar()}${accountCard()}${vStats()}${vSettings()}`; }
+function accountCard() {
+  const a = S.account;
+  if (a) return `<div class="card"><div class="row">${a.avatar ? `<img class="avatar" src="${esc(a.avatar)}" referrerpolicy="no-referrer" alt="">` : `<span class="mini">${mascot('happy')}</span>`}
+      <div class="grow"><b>${esc(a.name)}</b><div class="small mute">${esc(a.email || '')}</div>
+      <div class="small">${a.tierIcon} ${a.tierName}聯賽・好友代碼 <b>${a.friendCode}</b></div></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn small ghost" data-act="logout">登出</button>
+      <button class="btn small ghost" data-act="delete-account" style="color:#ff4b4b">刪除帳號</button></div></div>`;
+  if (backend === false) return '';
+  return `<div class="card center"><h2>☁️ 登入同步</h2>
+    <p class="small mute">用 Google 登入後進度會存到雲端，還能加好友、參加聯賽、每日簽到、逛商店。現在手機上的進度會一起帶上去。</p>
+    <div class="gbtn" id="gbtn-me"></div></div>`;
+}
+async function mergeHistory() {
+  if (!S.account) return;
+  try {
+    const r = await api(`/history?today=${dstr()}&days=120`);
+    let changed = false;
+    for (const [d, h] of Object.entries(r.days)) {
+      const cur = S.history[d] || {};
+      if ((cur.sessions || 0) < h.sessions) { S.history[d] = { ...cur, sessions: h.sessions, xp: Math.max(cur.xp || 0, h.xp) }; changed = true; }
+    }
+    for (const w of r.weights) if (!S.weights.some(x => x.date === w.date)) { S.weights.push(w); changed = true; }
+    if (changed) {
+      S.weights.sort((a, b) => a.date.localeCompare(b.date)); save();
+      if (view === 'me' && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) render();
+    }
+  } catch { /* 離線 */ }
+}
+
+const afterRender = {
+  onboard: () => mountGoogle('gbtn-onb'),
+  home: () => loadQuests(),
+  league: () => (S.account ? loadLeague() : mountGoogle('gbtn-wall')),
+  friends: () => (S.account ? loadFriends() : mountGoogle('gbtn-wall')),
+  shop: () => (S.account ? loadShop() : mountGoogle('gbtn-wall')),
+  me: () => { drawWeightChart(); mountGoogle('gbtn-me'); if (!mergeHistory.done) { mergeHistory.done = true; mergeHistory(); } },
+};
+
+Object.assign(actions, {
+  inbox: () => showInbox(),
+  checkin: async () => {
+    try {
+      const r = await api('/checkin', { method: 'POST', body: { today: dstr() } });
+      applyUser(r.user); questsCache = null; fanfare(); buzz([60, 40, 60]);
+      toast(`簽到第 ${r.day} 天！+💎 ${r.gems}${r.freeze ? ' 和 🧊 連勝凍結' : ''}`);
+      Voice.say(r.day === 7 ? '連續簽到七天！你太棒了！' : `簽到成功，第${r.day}天`);
+      render();
+    } catch (e) { toast(e.message); }
+  },
+  claim: async el => {
+    try {
+      const r = await api('/quests/claim', { method: 'POST', body: { today: dstr(), id: el.dataset.id } });
+      applyUser(r.user); questsCache = { date: dstr(), quests: r.quests, chest: r.chest };
+      fanfare(); toast(`+💎 ${r.gems}`);
+      if (el.dataset.id === 'chest') { confetti(30); Voice.say('開寶箱！今天的任務全部完成！'); }
+      render();
+    } catch (e) { toast(e.message); }
+  },
+  buy: el => buy(el.dataset.item),
+  equip: async el => {
+    try {
+      const r = await api('/cosmetics/equip', { method: 'POST', body: { [el.dataset.slot]: el.dataset.value || null } });
+      applyUser(r.user); render();
+    } catch (e) { toast(e.message); }
+  },
+  lgtab: el => { leagueTab = el.dataset.t; render(); },
+  'share-code': async el => {
+    const url = `${location.origin}/?add=${el.dataset.code}`;
+    const text = `我在用「肌肌健身」，一起來被肌肌情勒運動吧 💪 加我好友：${el.dataset.code}`;
+    try {
+      if (navigator.share) await navigator.share({ title: '肌肌健身', text, url });
+      else { await navigator.clipboard.writeText(`${text} ${url}`); toast('邀請連結已複製 📋'); }
+    } catch { /* 使用者取消 */ }
+  },
+  respond: async el => {
+    try { await api('/friends/respond', { method: 'POST', body: { id: el.dataset.id, accept: !!el.dataset.ok } }); toast(el.dataset.ok ? '成為好友了 🤝' : '已略過'); loadFriends(); }
+    catch (e) { toast(e.message); }
+  },
+  poke: async el => {
+    const kind = el.dataset.kind;
+    try {
+      await api('/friends/poke', { method: 'POST', body: { id: el.dataset.id, kind, today: dstr() } });
+      questsCache = null; beep(kind === 'nudge' ? 330 : 990, 120); buzz(50);
+      toast(kind === 'nudge' ? '戳下去了 👉 他會收到肌肌的情勒' : '加油送出 👏');
+      loadFriends();
+    } catch (e) { toast(e.message); }
+  },
+  'friend-menu': el => modal(`<h2 class="center">${esc(el.dataset.name)}</h2>
+    <button class="btn ghost" data-act="mclose">取消</button>
+    <div class="center"><button class="link" style="color:#ff4b4b" data-act="unfriend" data-id="${el.dataset.id}">刪除好友</button></div>`),
+  unfriend: async el => {
+    try { await api('/friends/remove', { method: 'POST', body: { id: el.dataset.id } }); modal(''); toast('已刪除好友'); loadFriends(); }
+    catch (e) { toast(e.message); }
+  },
+  logout: async () => {
+    try { await api('/auth/logout', { method: 'POST' }); } catch { /* 沒差 */ }
+    S.account = null; save(); render(); toast('已登出，資料還留在這支手機');
+  },
+  'delete-account': () => modal(`<div class="mascot shake">${mascot('cry')}</div><h2 class="center">真的要刪除帳號嗎？</h2>
+    <p class="center small mute">雲端上的連勝、鑽石、好友、聯賽紀錄會全部刪除，不能復原。</p>
+    <button class="btn" data-act="mclose">不要</button>
+    <div class="center"><button class="link" style="color:#ff4b4b" data-act="delete-confirm">刪除</button></div>`),
+  'delete-confirm': async () => {
+    try { await api('/me', { method: 'DELETE' }); S.account = null; save(); modal(''); render(); toast('帳號已刪除'); }
+    catch (e) { toast(e.message); }
+  },
+});
+
+app.addEventListener('submit', async e => {
+  const f = Object.fromEntries(new FormData(e.target));
+  if (e.target.id === 'addf') {
+    try {
+      const r = await api('/friends/request', { method: 'POST', body: { code: f.code } });
+      toast(r.status === 'accepted' ? `你和 ${r.name} 是好友了 🤝` : `已送出邀請給 ${r.name}`); loadFriends();
+    } catch (err) { toast(err.message); }
+  } else if (e.target.id === 'devlogin-form') {
+    try { onLoggedIn(await api('/auth/dev', { method: 'POST', body: { name: f.name } })); } catch (err) { toast(err.message); }
+  }
 });
 
 /* ================= 提醒 / 通知 / 背景 ================= */
@@ -924,12 +1344,13 @@ document.addEventListener('visibilitychange', () => {
     if (W && W.phase !== 'rest') keepAwake(true);
     if (!W && view === 'home') { moodCache = null; render(); }
     reminderTick();
+    if (!W) syncAccount();
   }
 });
 
 /* ================= 安裝 ================= */
 let deferredInstall = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (['home', 'settings'].includes(view)) render(); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (['home', 'me'].includes(view)) render(); });
 function installBanner() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (standalone || localStorage.getItem('ilf-hide-install')) return '';
@@ -943,7 +1364,13 @@ function installBanner() {
 /* ================= 啟動 ================= */
 Voice.init();
 reconcile();
+{ // 好友邀請連結 ?add=CODE
+  const add = new URLSearchParams(location.search).get('add');
+  if (add) { S.pendingAdd = add.toUpperCase(); save(); history.replaceState(null, '', location.pathname); }
+}
 render();
+syncAccount();
+addEventListener('online', () => syncAccount());
 if (S.profile) { syncForSW(); updateBadge(); }
 setInterval(reminderTick, 60 * 1000);
 setTimeout(reminderTick, 3000);

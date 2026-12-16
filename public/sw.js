@@ -1,6 +1,6 @@
 // 肌肌健身 Service Worker：離線快取 + 背景提醒
-const VERSION = 'ilf-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
+const VERSION = 'ilf-v2';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -13,7 +13,8 @@ self.addEventListener('activate', e => {
 });
 // 網路優先（拿到新版），離線時用快取
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   e.respondWith(
     fetch(e.request).then(res => {
       const copy = res.clone();
