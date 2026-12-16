@@ -7,6 +7,12 @@ import {
 } from './game.js';
 import { addLeagueXp, settleDue, getLeague } from './league.js';
 import { ensureSchema } from './migrate.js';
+import { getVapid, pushToUser, isPushEndpoint, rememberOrigin } from './push.js';
+import { sendReminders } from './reminders.js';
+
+// 推播（不等它送完，用 waitUntil 在背景跑）
+const notify = (ctx, env, uid, msg, category = 'social') =>
+  ctx?.waitUntil(pushToUser(env, uid, msg, { category }).catch(e => console.error('notify', e)));
 
 const EXERCISES = ['squat', 'jack', 'lunge', 'knee', 'situp', 'pushup', 'plank'];
 const PARTIAL = 2; // workouts.mini = 2 代表中途放棄
@@ -14,13 +20,14 @@ const offset = env => int(env.APP_TZ_OFFSET_MIN, 480);
 
 /* ---------------- 使用者資料 ---------------- */
 const USER_FIELDS = ['name', 'xp', 'gems', 'freezes', 'xp_boost', 'streak', 'best_streak', 'last_done', 'lost_streak', 'lost_on',
-  'league_tier', 'checkin_day', 'last_checkin', 'imported', 'profile', 'cosmetics'];
+  'league_tier', 'checkin_day', 'last_checkin', 'imported', 'profile', 'cosmetics', 'tz_offset', 'push_prefs'];
 
 async function loadUser(db, id) {
   const u = await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
   if (!u) throw new HttpError(401, '請重新登入');
   u.profile = JSON.parse(u.profile || '{}');
   u.cosmetics = JSON.parse(u.cosmetics || '{}');
+  u.push_prefs = JSON.parse(u.push_prefs || '{}');
   return u;
 }
 
@@ -51,6 +58,7 @@ function publicUser(u, today) {
     leagueTier: u.league_tier, tierName: TIERS[u.league_tier], tierIcon: TIER_ICONS[u.league_tier],
     checkin: today ? checkinPreview(u, today) : null, checkinRewards: CHECKIN_REWARDS,
     profile: u.profile, cosmetics: u.cosmetics, imported: !!u.imported,
+    pushPrefs: { daily: u.push_prefs?.daily !== false, social: u.push_prefs?.social !== false },
   };
 }
 
@@ -92,9 +100,15 @@ route('POST', '/api/auth/logout', async ({ env, req }) => json({ ok: true }, 200
 route('GET', '/api/me', async ({ env, uid, url }) => {
   const today = checkToday(url.searchParams.get('today'));
   const { u, event } = await loadReconciled(env.DB, uid, today);
+  const tz = int(url.searchParams.get('tz'), NaN);
+  if (Number.isFinite(tz) && tz >= -720 && tz <= 840 && tz !== u.tz_offset) {
+    await env.DB.prepare('UPDATE users SET tz_offset = ? WHERE id = ?').bind(tz, uid).run();
+    u.tz_offset = tz;
+  }
+  const pushDevices = await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?').bind(uid).first();
   const unread = await env.DB.prepare('SELECT COUNT(*) AS n FROM inbox WHERE user_id = ? AND read = 0').bind(uid).first();
   const pending = await env.DB.prepare(`SELECT COUNT(*) AS n FROM friendships WHERE status = 'pending' AND requested_by != ? AND (a = ? OR b = ?)`).bind(uid, uid, uid).first();
-  return { user: publicUser(u, today), event, unread: unread.n, pendingFriends: pending.n };
+  return { user: publicUser(u, today), event, unread: unread.n, pendingFriends: pending.n, pushDevices: pushDevices.n };
 });
 
 route('PATCH', '/api/me', async ({ env, uid, body }) => {
@@ -167,13 +181,14 @@ route('DELETE', '/api/me', async ({ env, uid }) => {
     db.prepare('DELETE FROM workouts WHERE user_id = ?').bind(uid),
     db.prepare('DELETE FROM weights WHERE user_id = ?').bind(uid),
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(uid),
+    db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').bind(uid),
     db.prepare('DELETE FROM users WHERE id = ?').bind(uid),
   ]);
   return json({ ok: true }, 200, { 'set-cookie': 'ilf_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
 });
 
 /* ---------- 訓練 ---------- */
-route('POST', '/api/workouts', async ({ env, uid, body }) => {
+route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
   const db = env.DB;
   const today = checkToday(body.today);
   const hour = clamp(int(body.hour, 12), 0, 23);
@@ -193,12 +208,13 @@ route('POST', '/api/workouts', async ({ env, uid, body }) => {
   await saveUser(db, u, r.ch, extra);
   await addLeagueXp(db, u, r.xp, Date.now(), offset(env));
   let friendStreaks = [];
-  if (r.streakUp) friendStreaks = await onFirstWorkoutOfDay(db, u, today, lastDoneBefore);
+  if (r.streakUp) friendStreaks = await onFirstWorkoutOfDay(env, ctx, u, today);
   return { user: publicUser(u, today), event, result: { xp: r.xp, gems: r.gems, streakUp: r.streakUp, bonus: r.bonus, boosted: r.boosted, friendStreaks } };
 });
 
 // 好友連勝 + 通知還沒動的好友（社交壓力）
-async function onFirstWorkoutOfDay(db, u, today) {
+async function onFirstWorkoutOfDay(env, ctx, u, today) {
+  const db = env.DB;
   const { results } = await db.prepare(`SELECT f.a, f.b, f.streak, f.last_both, x.id AS fid, x.name AS fname, x.last_done AS fdone
     FROM friendships f JOIN users x ON x.id = CASE WHEN f.a = ? THEN f.b ELSE f.a END
     WHERE f.status = 'accepted' AND (f.a = ? OR f.b = ?)`).bind(u.id, u.id, u.id).all();
@@ -210,8 +226,10 @@ async function onFirstWorkoutOfDay(db, u, today) {
       stmts.push(db.prepare('UPDATE friendships SET streak = ?, last_both = ? WHERE a = ? AND b = ?').bind(streak, today, f.a, f.b));
       out.push({ name: f.fname, streak });
       stmts.push(inbox(db, f.fid, 'friend-streak', `🤝 你和 ${u.name} 的好友連勝來到 ${streak} 天！`, u.id));
+      notify(ctx, env, f.fid, { title: `🤝 好友連勝 ${streak} 天`, body: `你和 ${u.name} 今天都練完了，繼續保持！`, tag: 'ilf-friend', url: '/?tab=friends' });
     } else {
       stmts.push(inbox(db, f.fid, 'friend-done', `💪 ${u.name} 已經完成今天的訓練了。你呢？肌肌在看喔 👀`, u.id));
+      notify(ctx, env, f.fid, { title: `💪 ${u.name} 已經練完了`, body: f.last_both === addDays(today, -1) ? `你們的 ${f.streak} 天好友連勝就靠你了……` : '你呢？肌肌在看喔 👀', tag: 'ilf-friend', url: '/' });
     }
   }
   if (stmts.length) await db.batch(stmts);
@@ -372,7 +390,7 @@ route('GET', '/api/friends', async ({ env, uid, url }) => {
   return { friendCode: me.friend_code, friends, incoming, outgoing };
 });
 
-route('POST', '/api/friends/request', async ({ env, uid, body }) => {
+route('POST', '/api/friends/request', async ({ env, ctx, uid, body }) => {
   const code = String(body.code || '').trim().toUpperCase();
   const t = await env.DB.prepare('SELECT id, name FROM users WHERE friend_code = ?').bind(code).first();
   if (!t) throw bad('找不到這個好友代碼');
@@ -386,6 +404,7 @@ route('POST', '/api/friends/request', async ({ env, uid, body }) => {
       env.DB.prepare(`UPDATE friendships SET status = 'accepted' WHERE a = ? AND b = ?`).bind(a, b),
       inbox(env.DB, t.id, 'friend', `🤝 ${me.name} 接受了你的好友邀請！`, uid),
     ]);
+    notify(ctx, env, t.id, { title: '🤝 好友邀請被接受了', body: `${me.name} 和你成為好友，開始互相監督吧！`, tag: 'ilf-friend', url: '/?tab=friends' });
     return { status: 'accepted', name: t.name };
   }
   if (ex) return { status: 'pending', name: t.name };
@@ -393,10 +412,11 @@ route('POST', '/api/friends/request', async ({ env, uid, body }) => {
     env.DB.prepare(`INSERT INTO friendships (a, b, status, requested_by, created_at) VALUES (?, ?, 'pending', ?, ?)`).bind(a, b, uid, Date.now()),
     inbox(env.DB, t.id, 'friend-request', `👋 ${me.name} 想加你好友，一起互相監督！`, uid),
   ]);
+  notify(ctx, env, t.id, { title: '👋 新的好友邀請', body: `${me.name} 想加你好友，一起互相監督！`, tag: 'ilf-friend', url: '/?tab=friends' });
   return { status: 'pending', name: t.name };
 });
 
-route('POST', '/api/friends/respond', async ({ env, uid, body }) => {
+route('POST', '/api/friends/respond', async ({ env, ctx, uid, body }) => {
   const [a, b] = pair(uid, String(body.id));
   const ex = await env.DB.prepare('SELECT status, requested_by FROM friendships WHERE a = ? AND b = ?').bind(a, b).first();
   if (!ex || ex.status !== 'pending' || ex.requested_by === uid) throw bad('沒有這個邀請');
@@ -406,6 +426,7 @@ route('POST', '/api/friends/respond', async ({ env, uid, body }) => {
     env.DB.prepare(`UPDATE friendships SET status = 'accepted' WHERE a = ? AND b = ?`).bind(a, b),
     inbox(env.DB, ex.requested_by, 'friend', `🤝 ${me.name} 接受了你的好友邀請！`, uid),
   ]);
+  notify(ctx, env, ex.requested_by, { title: '🤝 好友邀請被接受了', body: `${me.name} 和你成為好友，開始互相監督吧！`, tag: 'ilf-friend', url: '/?tab=friends' });
   return { ok: true };
 });
 
@@ -415,7 +436,7 @@ route('POST', '/api/friends/remove', async ({ env, uid, body }) => {
   return { ok: true };
 });
 
-route('POST', '/api/friends/poke', async ({ env, uid, body }) => {
+route('POST', '/api/friends/poke', async ({ env, ctx, uid, body }) => {
   const today = checkToday(body.today);
   const kind = body.kind === 'cheer' ? 'cheer' : 'nudge';
   const fid = String(body.id);
@@ -428,7 +449,11 @@ route('POST', '/api/friends/poke', async ({ env, uid, body }) => {
   if (!ins.meta.changes) throw new HttpError(409, kind === 'nudge' ? '今天已經戳過了' : '今天已經加油過了');
   const me = await loadUser(env.DB, uid);
   const pool = kind === 'nudge' ? NUDGES : CHEERS;
-  await inbox(env.DB, fid, kind, pool[Math.floor(Math.random() * pool.length)].replace('{n}', me.name), uid).run();
+  const text = pool[Math.floor(Math.random() * pool.length)].replace('{n}', me.name);
+  await inbox(env.DB, fid, kind, text, uid).run();
+  notify(ctx, env, fid, kind === 'nudge'
+    ? { title: '👉 你被戳了！', body: text, tag: `ilf-nudge-${uid}`, url: '/' }
+    : { title: '👏 有人幫你加油', body: text, tag: `ilf-cheer-${uid}`, url: '/' });
   return { ok: true };
 });
 
@@ -440,6 +465,45 @@ route('GET', '/api/leaderboard/friends', async ({ env, uid }) => {
     WHERE u.id = ? OR u.id IN (SELECT CASE WHEN a = ? THEN b ELSE a END FROM friendships WHERE status = 'accepted' AND (a = ? OR b = ?))
     ORDER BY xp DESC LIMIT 100`).bind(week, uid, uid, uid, uid).all();
   return { members: results.map((r, i) => ({ ...r, cosmetics: JSON.parse(r.cosmetics || '{}'), rank: i + 1, me: r.id === uid })) };
+});
+
+/* ---------- 推播 ---------- */
+route('GET', '/api/push/key', async ({ env }) => ({ publicKey: (await getVapid(env)).publicKey }), { auth: false });
+
+route('POST', '/api/push/subscribe', async ({ env, uid, url, body }) => {
+  const sub = body.subscription || {};
+  const p256dh = sub.keys?.p256dh, auth = sub.keys?.auth;
+  const devEndpoint = env.DEV_LOGIN === '1' && /^http:\/\/localhost:\d+\//.test(sub.endpoint || ''); // 只給本機測試
+  if (!isPushEndpoint(sub.endpoint) && !devEndpoint) throw bad('不支援的推播服務');
+  if (typeof p256dh !== 'string' || p256dh.length > 200 || typeof auth !== 'string' || auth.length > 100) throw bad('訂閱資料錯誤');
+  const stmts = [env.DB.prepare('INSERT OR REPLACE INTO push_subscriptions (endpoint, user_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(sub.endpoint, uid, p256dh, auth, Date.now())];
+  if (isPushEndpoint(body.oldEndpoint)) stmts.push(env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(body.oldEndpoint, uid));
+  const tz = int(body.tz, NaN);
+  if (Number.isFinite(tz) && tz >= -720 && tz <= 840) stmts.push(env.DB.prepare('UPDATE users SET tz_offset = ? WHERE id = ?').bind(tz, uid));
+  await env.DB.batch(stmts);
+  await rememberOrigin(env, url.origin);
+  return { ok: true };
+});
+
+route('POST', '/api/push/unsubscribe', async ({ env, uid, body }) => {
+  await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(String(body.endpoint || ''), uid).run();
+  return { ok: true };
+});
+
+route('POST', '/api/push/test', async ({ env, uid }) => {
+  const u = await loadUser(env.DB, uid);
+  const r = await pushToUser(env, uid, { title: '肌肌來囉 👋', body: `${u.name}，推播開好了！之後偷懶我會直接找上門 😏`, tag: 'ilf-test', url: '/' });
+  if (!r.sent && !r.failed) throw bad('這個帳號還沒有裝置開啟推播');
+  return r;
+});
+
+route('POST', '/api/push/prefs', async ({ env, uid, body }) => {
+  const u = await loadUser(env.DB, uid);
+  const prefs = { ...u.push_prefs };
+  for (const k of ['daily', 'social']) if (typeof body[k] === 'boolean') prefs[k] = body[k];
+  await saveUser(env.DB, u, { push_prefs: prefs });
+  return { user: publicUser(u) };
 });
 
 /* ---------- 聯賽 ---------- */
@@ -464,7 +528,7 @@ async function limited(limiter, key) {
   if (!limiter) return false;
   try { return !(await limiter.limit({ key })).success; } catch { return false; }
 }
-async function handleApi(req, env) {
+async function handleApi(req, env, ctx) {
   const url = new URL(req.url);
   const r = routes.find(x => x.method === req.method && x.re.test(url.pathname));
   if (!r) throw new HttpError(404, 'not found');
@@ -487,17 +551,17 @@ async function handleApi(req, env) {
     if (!uid) throw new HttpError(401, '請先登入');
   }
   if (req.method !== 'GET' && await limited(env.WRITE_LIMITER, uid || ip)) throw new HttpError(429, '動作太快了，休息一下再試 🐢');
-  const out = await r.handler({ req, env, url, params, body, uid });
+  const out = await r.handler({ req, env, ctx, url, params, body, uid });
   return out instanceof Response ? out : json(out);
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     try {
       await ensureSchema(env.DB);
-      return await handleApi(req, env);
+      return await handleApi(req, env, ctx);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error(e);
@@ -507,9 +571,12 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       await ensureSchema(env.DB);
-      const n = await settleDue(env.DB, Date.now(), offset(env));
-      await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()).run();
-      console.log(`settled ${n} league groups`);
+      const now = Date.now();
+      const n = await settleDue(env.DB, now, offset(env), (uid, body) =>
+        pushToUser(env, uid, { title: '🏆 聯賽結算', body, tag: 'ilf-league', url: '/?tab=league' }).catch(() => {}));
+      const r = await sendReminders(env, now);
+      if (new Date(now).getUTCMinutes() < 15) await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now).run();
+      console.log(`cron ${event.cron}: settled ${n} league groups, sent ${r} reminders`);
     })());
   },
 };

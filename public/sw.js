@@ -1,5 +1,5 @@
 // 肌肌健身 Service Worker：離線快取 + 背景提醒
-const VERSION = 'ilf-v2';
+const VERSION = 'ilf-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -53,10 +53,41 @@ async function maybeRemind() {
 }
 self.addEventListener('periodicsync', e => { if (e.tag === 'ilf-reminder') e.waitUntil(maybeRemind()); });
 
+// 伺服器推播（被戳、提醒、聯賽結算…）
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  e.waitUntil((async () => {
+    await self.registration.showNotification(d.title || '肌肌健身', {
+      body: d.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+      tag: d.tag || 'ilf', renotify: true, vibrate: [120, 60, 120],
+      data: { url: d.url || './' },
+    });
+    if (self.navigator.setAppBadge) self.navigator.setAppBadge(1).catch(() => {});
+  })());
+});
+
 self.addEventListener('notificationclick', e => {
   e.notification.close();
+  const target = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) if ('focus' in c) return c.focus();
-    return self.clients.openWindow('./');
+    for (const c of list) {
+      if ('focus' in c) { if ('navigate' in c && c.url !== target) c.navigate(target).catch(() => {}); return c.focus(); }
+    }
+    return self.clients.openWindow(target);
   }));
+});
+
+// 瀏覽器換掉訂閱時，自動重新訂閱並告訴伺服器
+self.addEventListener('pushsubscriptionchange', e => {
+  e.waitUntil((async () => {
+    const { publicKey } = await (await fetch('/api/push/key')).json();
+    const b64 = publicKey.replace(/-/g, '+').replace(/_/g, '/');
+    const key = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), c => c.charCodeAt(0));
+    const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await fetch('/api/push/subscribe', {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ subscription: sub.toJSON(), oldEndpoint: e.oldSubscription && e.oldSubscription.endpoint }),
+    });
+  })());
 });

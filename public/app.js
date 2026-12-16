@@ -495,9 +495,8 @@ function vSettings() {
   </form>
   <div class="card">
     <h2>提醒（讓肌肌來情勒你）</h2>
-    <p class="small mute">通知狀態：${notifState}</p>
-    <button class="btn blue" data-act="notify">開啟通知</button>
-    <p class="small mute">Android（Chrome）安裝成 App 後，肌肌會在背景偶爾檢查你今天動了沒。iPhone 背景提醒比較不可靠，建議再加一個<b>行事曆每日提醒</b>：</p>
+    ${pushCard(notifState)}
+    <p class="small mute">也可以加一個<b>行事曆每日提醒</b>當備案：</p>
     <button class="btn ghost" data-act="ics">📅 加到行事曆（每天提醒）</button>
   </div>
   <div class="card">
@@ -829,6 +828,7 @@ const actions = {
     S.gems -= 100; S.freezes++; save(); render(); toast('買到一個連勝凍結 🧊');
   },
   notify: async () => {
+    if (S.account) { if (await enablePush()) render(); return; }
     if (!('Notification' in window)) { toast('這個瀏覽器不支援通知，請改用行事曆提醒'); return; }
     const p = await Notification.requestPermission();
     S.settings.notify = p === 'granted'; save();
@@ -890,13 +890,84 @@ app.addEventListener('submit', e => {
     toast(prev == null ? '記好了！' : kg < prev ? `比上次少 ${(prev - kg).toFixed(1)} kg！肌肌超開心 🥳` : kg > prev ? `多了 ${(kg - prev).toFixed(1)} kg……今天多做一組吧 👀` : '持平，穩住！');
   }
 });
-app.addEventListener('change', e => {
+app.addEventListener('change', async e => {
+  const pk = e.target.dataset.push;
+  if (pk) {
+    try { const r = await api('/push/prefs', { method: 'POST', body: { [pk]: e.target.checked } }); applyUser(r.user); toast('已更新 ✅'); }
+    catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
+    return;
+  }
   const k = e.target.dataset.set; if (!k) return;
   S.settings[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value;
   save(); if (e.target.type === 'range') render();
 });
 
 /* ================= 線上功能（Cloudflare 後端） ================= */
+/* ---------- Web Push ---------- */
+let pushSynced = false;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function b64ToBytes(s) {
+  const b = s.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(b + '='.repeat((4 - (b.length % 4)) % 4)), c => c.charCodeAt(0));
+}
+/** 確保這支手機有訂閱並登記到伺服器 */
+async function ensurePushSubscription(loud = false) {
+  if (!S.account || !pushSupported() || Notification.permission !== 'granted') return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const { publicKey } = await api('/push/key');
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && S.pushKey && S.pushKey !== publicKey) { await sub.unsubscribe(); sub = null; } // 伺服器換了金鑰
+    sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+    await api('/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), tz: -new Date().getTimezoneOffset() } });
+    S.pushKey = publicKey; S.pushEndpoint = sub.endpoint; save();
+    return true;
+  } catch (e) {
+    console.warn('push subscribe', e);
+    if (loud) toast('推播設定失敗：' + e.message, 3500);
+    return false;
+  }
+}
+async function enablePush() {
+  if (!pushSupported()) {
+    toast(isIOS() && !isStandalone() ? 'iPhone 要先「加入主畫面」，從主畫面打開才能收推播' : '這個瀏覽器不支援推播，可以改用行事曆提醒', 4000);
+    return false;
+  }
+  const p = await Notification.requestPermission();
+  S.settings.notify = p === 'granted'; save();
+  if (p !== 'granted') { toast('通知權限沒開……肌肌找不到你了 😢', 3000); return false; }
+  if (!(await ensurePushSubscription(true))) return false;
+  try { await api('/push/test', { method: 'POST' }); toast('推播開好了！應該馬上會收到一則測試通知 🔔', 3500); }
+  catch { toast('推播開好了 🔔'); }
+  return true;
+}
+async function dropPushSubscription(tellServer = true) {
+  try {
+    const sub = await (await navigator.serviceWorker?.ready)?.pushManager?.getSubscription();
+    if (sub) {
+      if (tellServer) await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
+      await sub.unsubscribe();
+    }
+  } catch { /* 沒關係 */ }
+  S.pushEndpoint = null; save();
+}
+function pushCard(notifState) {
+  if (!S.account) return `<p class="small mute">通知狀態：${notifState}</p>
+    <button class="btn blue" data-act="notify">開啟通知</button>
+    <p class="small mute">登入後可以開<b>雲端推播</b>：被好友戳、連勝快斷、聯賽結算都會直接通知你，App 沒開也收得到。</p>`;
+  const on = !!S.pushEndpoint && pushSupported() && Notification.permission === 'granted';
+  const prefs = S.account.pushPrefs || { daily: true, social: true };
+  if (!on) return `<p class="small mute">推播：${pushSupported() ? (Notification.permission === 'denied' ? '被封鎖了，請到瀏覽器 / 系統設定打開通知' : '這支手機還沒開') : (isIOS() && !isStandalone() ? 'iPhone 要先「加入主畫面」從主畫面打開' : '這個瀏覽器不支援')}</p>
+    <button class="btn blue" data-act="notify">🔔 開啟推播</button>`;
+  return `<p class="small"><b class="okc">🔔 這支手機已開啟推播</b></p>
+    <div class="switch">每日提醒與「連勝快斷了」警告<input type="checkbox" data-push="daily" ${prefs.daily ? 'checked' : ''}></div>
+    <div class="switch">好友戳我、加油、好友練完<input type="checkbox" data-push="social" ${prefs.social ? 'checked' : ''}></div>
+    <p class="small mute">每日提醒會在上面設定的時間送出（依你手機的時區），22:00 還沒練而且有連勝會再警告一次。</p>
+    <button class="btn ghost" data-act="push-test">送一則測試推播</button>`;
+}
+
 let backend = null;          // null=還不知道, true/false
 let syncing = null;
 let questsCache = null;
@@ -920,13 +991,14 @@ function syncAccount() {
       backend = c.available;
       if (!backend) return;
       await flushOutbox();
-      const r = await api(`/me?today=${dstr()}`);
+      const r = await api(`/me?today=${dstr()}&tz=${-new Date().getTimezoneOffset()}`);
       applyUser(r.user);
       if (r.event) {
         event = r.event;
         if (r.event.type === 'frozen') r.event.dates.forEach(d => { S.history[d] = { ...(S.history[d] || {}), frozen: true }; });
       }
       S.unread = r.unread; S.pendingFriends = r.pendingFriends; save();
+      if (!pushSynced || (S.pushEndpoint && !r.pushDevices)) { pushSynced = true; ensurePushSubscription(); }
       if (S.pendingAdd) {
         const code = S.pendingAdd; S.pendingAdd = null; save();
         try { const x = await api('/friends/request', { method: 'POST', body: { code } }); toast(x.status === 'accepted' ? `你和 ${x.name} 已經是好友了 🤝` : `已送出好友邀請給 ${x.name} 👋`); }
@@ -1029,8 +1101,19 @@ function onlineHomeTop() {
     ${c.done ? '<p class="small mute center" style="margin:6px 0 0">今天簽到過了，明天記得回來 👋</p>' : `<button class="btn blue" data-act="checkin">簽到領 💎 ${a.checkinRewards[c.day - 1]}</button>`}</div>`;
   return h;
 }
+function pushPrompt() {
+  if (!S.account || S.pushEndpoint || localStorage.getItem('ilf-hide-push')) return '';
+  if (pushSupported() && Notification.permission === 'denied') return '';
+  const iosBrowser = isIOS() && !isStandalone();
+  return `<div class="card hot"><div class="row"><div style="font-size:36px">🔔</div>
+    <div class="grow"><b>開啟推播，讓肌肌找得到你</b><div class="small mute">${iosBrowser
+      ? 'iPhone 要先用 Safari「分享 →加入主畫面」，再從主畫面打開才能收推播'
+      : '被好友戳、連勝快斷、聯賽結算都會直接跳通知'}</div></div>
+    ${iosBrowser ? '' : '<button class="btn small" data-act="notify">開啟</button>'}</div>
+    <div class="center"><button class="link small" data-act="hide-push">之後再說</button></div></div>`;
+}
 function onlineHomeBottom() {
-  if (S.account) return `<div class="card" id="quests"><h3>🎯 每日任務</h3><p class="small mute">載入中…</p></div>`;
+  if (S.account) return `${pushPrompt()}<div class="card" id="quests"><h3>🎯 每日任務</h3><p class="small mute">載入中…</p></div>`;
   if (backend === false) return '';
   return `<div class="card center"><b>🔓 登入 Google 解鎖更多</b>
     <p class="small mute">每日簽到・每日任務・好友互戳・每週聯賽・鑽石商店・肌肌造型・雲端備份</p>
@@ -1208,6 +1291,11 @@ const afterRender = {
 
 Object.assign(actions, {
   inbox: () => showInbox(),
+  'push-test': async () => {
+    try { const r = await api('/push/test', { method: 'POST' }); toast(r.sent ? `已送出到 ${r.sent} 個裝置 🔔` : '送出失敗，試試重新開啟推播'); if (!r.sent) ensurePushSubscription(true); }
+    catch (e) { toast(e.message); }
+  },
+  'hide-push': () => { localStorage.setItem('ilf-hide-push', '1'); render(); },
   checkin: async () => {
     try {
       const r = await api('/checkin', { method: 'POST', body: { today: dstr() } });
@@ -1263,6 +1351,7 @@ Object.assign(actions, {
     catch (e) { toast(e.message); }
   },
   logout: async () => {
+    await dropPushSubscription();
     try { await api('/auth/logout', { method: 'POST' }); } catch { /* 沒差 */ }
     S.account = null; save(); render(); toast('已登出，資料還留在這支手機');
   },
@@ -1271,7 +1360,7 @@ Object.assign(actions, {
     <button class="btn" data-act="mclose">不要</button>
     <div class="center"><button class="link" style="color:#ff4b4b" data-act="delete-confirm">刪除</button></div>`),
   'delete-confirm': async () => {
-    try { await api('/me', { method: 'DELETE' }); S.account = null; save(); modal(''); render(); toast('帳號已刪除'); }
+    try { await api('/me', { method: 'DELETE' }); await dropPushSubscription(false); S.account = null; save(); modal(''); render(); toast('帳號已刪除'); }
     catch (e) { toast(e.message); }
   },
 });
@@ -1314,6 +1403,7 @@ async function reminderTick() {
   S.notifiedOn = dstr(); save();
   const body = fill(pick(S.streak ? LINES.evening : LINES.evening0));
   if (document.visibilityState === 'visible') { Voice.say(body); toast(body, 4000); return; }
+  if (S.account && S.pushEndpoint) return; // 伺服器會推播
   if ('Notification' in window && Notification.permission === 'granted') {
     const reg = await navigator.serviceWorker?.ready;
     reg?.showNotification('肌肌在等你 🥺', { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'ilf-daily', renotify: true });
@@ -1366,7 +1456,10 @@ Voice.init();
 reconcile();
 { // 好友邀請連結 ?add=CODE
   const add = new URLSearchParams(location.search).get('add');
-  if (add) { S.pendingAdd = add.toUpperCase(); save(); history.replaceState(null, '', location.pathname); }
+  if (add) S.pendingAdd = add.toUpperCase();
+  const tab = new URLSearchParams(location.search).get('tab');
+  if (tab && S.profile && TABS.some(t => t[0] === tab)) view = tab;
+  if (add || tab) { save(); history.replaceState(null, '', location.pathname); }
 }
 render();
 syncAccount();
