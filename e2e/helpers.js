@@ -29,14 +29,17 @@ export async function prepare(page, state) {
     localStorage.setItem('ilf-hide-push', '1');
     // 不真的出聲，只記下要講的話給測試檢查
     window.__said = [];
-    // Linux 上的 WebKit 沒有語音合成：補一個假的，讓 iPhone Safari 的跑版測試也能走完訓練流程
-    if (!window.speechSynthesis) {
-      window.SpeechSynthesisUtterance ||= class { constructor(t) { this.text = t; } };
-      window.speechSynthesis = { speak() {}, cancel() {}, pause() {}, resume() {}, getVoices: () => [], speaking: false, pending: false, addEventListener() {}, onvoiceschanged: null };
+    // 不用瀏覽器真的語音引擎（各家內建聲音、行為都不同，Linux WebKit 更是怪），整個換成假的：
+    // 沒有系統聲音、speak 只記下要講的話，Chromium 和 iPhone Safari（WebKit）結果一致
+    class FakeUtterance { constructor(t = '') { Object.assign(this, { text: t, lang: '', voice: null, pitch: 1, rate: 1, volume: 1 }); } }
+    const fake = {
+      speaking: false, pending: false, paused: false, onvoiceschanged: null,
+      speak: u => { if (u.text.trim()) window.__said.push({ text: u.text, lang: u.lang, pitch: u.pitch, rate: u.rate }); },
+      cancel() {}, pause() {}, resume() {}, getVoices: () => [], addEventListener() {}, removeEventListener() {},
+    };
+    for (const [k, v] of [['speechSynthesis', fake], ['SpeechSynthesisUtterance', FakeUtterance]]) {
+      try { Object.defineProperty(window, k, { value: v, configurable: true, writable: true }); } catch { window[k] = v; }
     }
-    // 各瀏覽器內建的聲音不同（Linux WebKit 只有美式英文），測試一律當作沒有系統聲音，結果才一致
-    if (window.speechSynthesis) window.speechSynthesis.getVoices = () => [];
-    if (window.speechSynthesis) window.speechSynthesis.speak = u => { if (u.text.trim()) window.__said.push({ text: u.text, lang: u.lang, pitch: u.pitch, rate: u.rate }); };
   }, state ?? null);
 }
 
