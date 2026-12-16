@@ -178,7 +178,7 @@ function eggSVG(sp, crack = 0) {
     ${crack ? `<path d="M64 108 l12 -10 10 12 12 -12 10 12 12 -10 12 10" fill="none" stroke="#3c3c3c" stroke-width="4" stroke-linejoin="round"/>` : ''}
   </svg>`;
 }
-const BODY = 'M100 30 C150 30 172 70 172 112 C172 156 140 178 100 178 C60 178 28 156 28 112 C28 70 50 30 100 30z';
+const BODY = 'M100 44 C156 44 180 80 180 118 C180 158 146 180 100 180 C54 180 20 158 20 118 C20 80 44 44 100 44z';
 const CLOTHES = {
   tank: () => `<path d="M20 152 Q100 140 180 152 V190 H20z" fill="#1cb0f6"/><path d="M66 150 l-6 -14 M134 150 l6 -14" stroke="#1cb0f6" stroke-width="8" stroke-linecap="round"/>`,
   hoodie: () => `<path d="M20 148 Q100 134 180 148 V190 H20z" fill="#8e7cc3"/><path d="M84 149 q16 10 32 0" fill="none" stroke="#fff" stroke-width="4"/><rect x="80" y="160" width="40" height="12" rx="6" fill="#7a68b0"/>`,
@@ -190,11 +190,19 @@ const FEAT = {
   mango: '<circle cx="104" cy="22" r="9" fill="#e53935"/><path d="M104 14 q6 -10 14 -8" stroke="#558b2f" stroke-width="3" fill="none"/>',
   mochi: '<ellipse cx="100" cy="40" rx="18" ry="6" fill="#fff" opacity=".7"/>',
 };
+// 成年後的樣子：用道具表現，不畫身體部位
 const BRANCH_ART = {
-  leg: a => `<ellipse cx="72" cy="176" rx="22" ry="12" fill="${a}"/><ellipse cx="128" cy="176" rx="22" ry="12" fill="${a}"/>`,
-  chest: a => `<path d="M68 132 q16 -12 30 0 M102 132 q16 -12 30 0" fill="none" stroke="${a}" stroke-width="5" stroke-linecap="round"/>`,
-  core: a => `<g fill="${a}" opacity=".55"><rect x="84" y="130" width="14" height="10" rx="4"/><rect x="102" y="130" width="14" height="10" rx="4"/><rect x="84" y="144" width="14" height="10" rx="4"/><rect x="102" y="144" width="14" height="10" rx="4"/><rect x="84" y="158" width="14" height="10" rx="4"/><rect x="102" y="158" width="14" height="10" rx="4"/></g>`,
+  // 飛毛腿：白色跑鞋＋速度線（畫在腳的位置）
+  leg: () => `<g><path d="M50 172 q0 -12 16 -12 h12 q10 0 12 12 z" fill="#fff" stroke="#3c3c3c" stroke-width="3"/><path d="M56 168 h26" stroke="#1cb0f6" stroke-width="4"/>
+    <path d="M110 172 q2 -12 12 -12 h12 q16 0 16 12 z" fill="#fff" stroke="#3c3c3c" stroke-width="3"/><path d="M118 168 h26" stroke="#1cb0f6" stroke-width="4"/>
+    <path d="M14 150 h14 M8 160 h16 M176 150 h-14 M186 160 h-16" stroke="#9ad7f5" stroke-width="4" stroke-linecap="round"/></g>`,
+  // 大力士：英雄披風（畫在身體後面）
+  chest: () => `<path d="M46 92 Q100 84 154 92 L176 178 Q100 192 24 178z" fill="#ff4b4b"/>`,
+  // 鐵肚皮：冠軍腰帶
+  core: () => `<g><path d="M20 140 Q100 156 180 140 V158 Q100 174 20 158z" fill="#3c3c3c"/><rect x="82" y="138" width="36" height="28" rx="8" fill="#ffc800" stroke="#e0a800" stroke-width="3"/><path d="M100 144 l3 7 h7 l-6 4 2 7 -6 -4 -6 4 2 -7 -6 -4 h7z" fill="#fff"/></g>`,
 };
+const feet = (a, br) => br === 'leg' ? '' : `<ellipse cx="70" cy="176" rx="17" ry="7" fill="${a}"/><ellipse cx="130" cy="176" rx="17" ry="7" fill="${a}"/>`;
+const ears = (sp) => `<circle cx="50" cy="58" r="18" fill="${sp.body}"/><circle cx="150" cy="58" r="18" fill="${sp.body}"/><circle cx="50" cy="58" r="9" fill="${sp.belly}"/><circle cx="150" cy="58" r="9" fill="${sp.belly}"/>`;
 
 function mascot(mood = 'normal', cos = S.account?.cosmetics, look = cos === S.account?.cosmetics || cos === undefined ? activeLook() : cos?.pet) {
   const sp = SPECIES[look?.species] || SPECIES.jiji;
@@ -226,19 +234,21 @@ function mascot(mood = 'normal', cos = S.account?.cosmetics, look = cos === S.ac
     angry: `<path d="M86 128 h28" />`,
   }[mood];
   const arms = mood === 'happy'
-    ? `<path d="M36 110 q-18 -20 -10 -42" stroke="#e08600" stroke-width="12" fill="none"/><path d="M164 110 q18 -20 10 -42" stroke="#e08600" stroke-width="12" fill="none"/>
-       <rect x="14" y="56" width="24" height="8" rx="3" fill="#555"/><rect x="162" y="56" width="24" height="8" rx="3" fill="#555"/>`
-    : `<ellipse cx="34" cy="128" rx="10" ry="16" fill="#e08600" transform="rotate(20 34 128)"/><ellipse cx="166" cy="128" rx="10" ry="16" fill="#e08600" transform="rotate(-20 166 128)"/>`;
+    ? `<path d="M28 112 q-18 -18 -12 -42" stroke="#e08600" stroke-width="12" stroke-linecap="round" fill="none"/><path d="M172 112 q18 -18 12 -42" stroke="#e08600" stroke-width="12" stroke-linecap="round" fill="none"/>
+       <rect x="3" y="60" width="24" height="9" rx="4" fill="#555"/><rect x="173" y="60" width="24" height="9" rx="4" fill="#555"/>`
+    : `<ellipse cx="22" cy="130" rx="10" ry="15" fill="#e08600" transform="rotate(20 22 130)"/><ellipse cx="178" cy="130" rx="10" ry="15" fill="#e08600" transform="rotate(-20 178 130)"/>`;
   const face = mood === 'angry' ? '#ff7a5c' : sp.body;
   return `<svg viewBox="0 0 200 190" aria-label="肌肌">
     <ellipse cx="100" cy="182" rx="56" ry="6" fill="#000" opacity=".08"/>
+    ${look?.branch === 'chest' ? BRANCH_ART.chest() : ''}
     ${arms.replaceAll('#e08600', sp.arm)}
-    ${look?.branch === 'leg' ? BRANCH_ART.leg(sp.arm) : ''}
+    ${ears(sp)}
     <path d="${BODY}" fill="${face}"/>
-    ${FEAT[look?.species] || ''}
-    <ellipse cx="100" cy="140" rx="44" ry="32" fill="${sp.belly}"/>
-    ${look?.branch && look.branch !== 'leg' ? BRANCH_ART[look.branch](sp.arm) : ''}
+    <g transform="translate(0 12)">${FEAT[look?.species] || ''}</g>
+    <ellipse cx="100" cy="146" rx="40" ry="26" fill="${sp.belly}"/>
     ${cos?.body && CLOTHES[cos.body] ? `<clipPath id="jjbody"><path d="${BODY}"/></clipPath><g clip-path="url(#jjbody)">${CLOTHES[cos.body]()}</g>` : ''}
+    ${look?.branch === 'core' ? `<g clip-path="url(#jjbody2)"><clipPath id="jjbody2"><path d="${BODY}"/></clipPath>${BRANCH_ART.core()}</g>` : ''}
+    ${feet(sp.arm, look?.branch)}${look?.branch === 'leg' ? BRANCH_ART.leg() : ''}
     <path d="M36 72 Q100 46 164 72 L166 86 Q100 60 34 86z" fill="${BAND[cos?.band] || BAND.red}"/>
     <path d="M160 74 l22 -8 -4 14z M160 80 l20 6 -10 8z" fill="${BAND[cos?.band] || BAND.red}"/>
     <circle cx="56" cy="114" r="9" fill="#ff6b6b" opacity=".35"/><circle cx="144" cy="114" r="9" fill="#ff6b6b" opacity=".35"/>
@@ -1595,7 +1605,7 @@ function petPage(D) {
   const look = petLook(p, today, S.lastDone);
   const inv = D.inventory;
   const line = pick(PET_LINES[st.mood]);
-  const stageBar = st.next == null ? `<span class="tag g">${BRANCHES[st.branch]?.ico || ''} ${BRANCHES[st.branch]?.name || ''}型成年</span>`
+  const stageBar = st.next == null ? `<span class="tag g">${BRANCHES[st.branch]?.ico || ''} ${BRANCHES[st.branch]?.name || ''}・成年</span>`
     : `<div class="prog"><i style="width:${clamp(st.frac, 0, 1) * 100}%"></i></div><div class="small mute">成長 ${p.xp} / ${st.next}（下一階段：${STAGES[st.stage + 1].name}）</div>`;
   const food = k => { const f = FOODS[k];
     return `<button class="food" data-act="pet-feed" data-food="${k}" ${inv[k] > 0 && st.mood !== 'away' && st.full < 100 ? '' : 'disabled'}>
@@ -1610,7 +1620,7 @@ function petPage(D) {
       <div class="bubble pet">${esc(line)}</div>
       <div class="bar"><span>🍖 飽足度</span><div class="prog ${st.full < 30 ? 'red' : ''}"><i style="width:${st.full}%"></i></div><b>${st.full}</b></div>
       ${stageBar}
-      ${st.stage === STAGES.length - 1 ? '' : `<p class="small mute">成年時會依你帶牠練最多的部位進化：🦵 腿 ${p.reps?.leg || 0}・💪 胸 ${p.reps?.chest || 0}・🧱 核心 ${p.reps?.core || 0}</p>`}
+      ${st.stage === STAGES.length - 1 ? '' : `<p class="small mute">長大後會依你最常練的動作變身：👟 飛毛腿 ${p.reps?.leg || 0}・🦸 大力士 ${p.reps?.chest || 0}・🥇 鐵肚皮 ${p.reps?.core || 0}</p>`}
     </div>
     <div class="card"><h3>🎒 背包</h3>
       <div class="foods">${food('kibble')}${food('protein')}</div>
@@ -1661,7 +1671,7 @@ function grewUp(stage, name) {
   const s = STAGES[stage];
   modal(`<div class="center"><div class="mascot bounce" style="margin:0 auto">${mascot('happy')}</div>
     <h2>${esc(name)} 長大了！</h2><p>進入「${s.name}」階段 ✨</p>
-    ${stage === STAGES.length - 1 ? `<p class="small mute">依照你帶牠練的部位，進化成 ${BRANCHES[activePet(petsNow()).status.branch]?.name || ''}型！</p>` : ''}</div>
+    ${stage === STAGES.length - 1 ? `<p class="small mute">依照你帶牠練的部位，變身成「${BRANCHES[activePet(petsNow()).status.branch]?.name || ''}」！</p>` : ''}</div>
     <button class="btn" data-act="mclose">太好了</button>`);
 }
 Object.assign(actions, {

@@ -25,9 +25,9 @@ export const STAGES = [
 ];
 // 成年後依你練最多的部位進化
 export const BRANCHES = {
-  leg: { name: '腿肌', ico: '🦵', desc: '深蹲、弓箭步、開合跳、高抬腿練最多' },
-  chest: { name: '胸肌', ico: '💪', desc: '伏地挺身練最多' },
-  core: { name: '核心', ico: '🧱', desc: '捲腹、棒式練最多' },
+  leg: { name: '飛毛腿', ico: '👟', desc: '深蹲、弓箭步、開合跳、高抬腿練最多' },
+  chest: { name: '大力士', ico: '🦸', desc: '伏地挺身練最多' },
+  core: { name: '鐵肚皮', ico: '🥇', desc: '捲腹、棒式練最多' },
 };
 const PART = { squat: 'leg', lunge: 'leg', jack: 'leg', knee: 'leg', pushup: 'chest', situp: 'core', plank: 'core' };
 

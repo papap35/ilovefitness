@@ -128,7 +128,7 @@ test.describe('養肌肌', () => {
     await page.locator('.petc[data-id=b]').click();
     await expect(page.locator('.petc.on')).toContainText('出戰中');
     await expect(page.locator('.pname')).toHaveText('抹茶肌肌很長很長的名字');
-    await expect(page.locator('.tag.g')).toContainText('胸肌型成年');
+    await expect(page.locator('.tag.g')).toContainText('大力士・成年');
     await expectNoLayoutBreak(page, '33-pet-adult');
     const st = await page.evaluate(() => JSON.parse(localStorage.getItem('ilf-state-v1')));
     expect(st.inv).toEqual({ kibble: 2, protein: 1, shard: 2 });
