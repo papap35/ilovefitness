@@ -21,6 +21,15 @@ export const SHOP = [
   { id: 'acc-glasses', ico: '🕶️', name: '墨鏡', desc: '健身房最酷的那個', price: 300, slot: 'acc', value: 'glasses' },
   { id: 'acc-cap', ico: '🧢', name: '棒球帽', desc: '晨跑專用', price: 300, slot: 'acc', value: 'cap' },
   { id: 'acc-crown', ico: '👑', name: '皇冠', desc: '只有自律的人配得上', price: 1500, slot: 'acc', value: 'crown' },
+  { id: 'protein', ico: '🥤', name: '高蛋白奶昔', desc: '餵肌肌：飽足 +50、成長 +35', price: 40 },
+  { id: 'body-tank', ico: '🎽', name: '運動背心', desc: '肌肌的衣服', price: 300, slot: 'body', value: 'tank' },
+  { id: 'body-hoodie', ico: '🧥', name: '帽 T', desc: '晨跑穿剛好', price: 450, slot: 'body', value: 'hoodie' },
+  { id: 'body-jersey', ico: '👕', name: '球衣 1 號', desc: '隊上的王牌', price: 600, slot: 'body', value: 'jersey' },
+  { id: 'scene-gym', ico: '🏋️', name: '健身房', desc: '佈景', price: 250, slot: 'scene', value: 'gym' },
+  { id: 'scene-park', ico: '🌳', name: '河濱公園', desc: '佈景', price: 250, slot: 'scene', value: 'park' },
+  { id: 'scene-beach', ico: '🏖️', name: '墾丁海灘', desc: '佈景', price: 400, slot: 'scene', value: 'beach' },
+  { id: 'scene-market', ico: '🏮', name: '夜市', desc: '佈景', price: 400, slot: 'scene', value: 'market' },
+  { id: 'scene-space', ico: '🚀', name: '外太空', desc: '佈景', price: 1000, slot: 'scene', value: 'space' },
 ];
 
 export const QUEST_POOL = [

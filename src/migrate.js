@@ -3,9 +3,10 @@
 import m0001 from '../migrations/0001_init.sql';
 import m0002 from '../migrations/0002_push.sql';
 import m0003 from '../migrations/0003_achievements_health.sql';
+import m0004 from '../migrations/0004_pets.sql';
 import { splitSql } from './util.js';
 
-const MIGRATIONS = [['0001_init.sql', m0001], ['0002_push.sql', m0002], ['0003_achievements_health.sql', m0003]];
+const MIGRATIONS = [['0001_init.sql', m0001], ['0002_push.sql', m0002], ['0003_achievements_health.sql', m0003], ['0004_pets.sql', m0004]];
 
 let ready = null;
 export function ensureSchema(db) {

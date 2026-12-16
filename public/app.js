@@ -2,6 +2,7 @@
 // 純前端、無建置步驟。訪客資料存在 localStorage；登入後以 Cloudflare 上的伺服器為準。
 import { api, config, renderGoogleButton } from './api.js';
 import { evaluate, progress, badgeInfo, BADGES, TIER_NAMES } from './badges.js';
+import { SPECIES, RARITY, STAGES, BRANCHES, FOODS, SHARD, SHARDS_PER_EGG, MAX_PETS, PET_LINES, newPet, feed, onWorkout, dropsFor, addItems, hatchSpecies, petStatus, petLook } from './pets.js';
 import { LANGS, PERSONAS, coachLine, exName, unitOf, langOf, pickVoice, voicesFor, voiceQuality } from './coach.js';
 
 /* ================= 工具 ================= */
@@ -163,7 +164,41 @@ const ACC = {
   cap: `<path d="M44 74 Q100 4 156 74 Q100 58 44 74z" fill="#1cb0f6"/><path d="M146 70 q34 -4 46 10 q-24 6 -50 0z" fill="#1899d6"/><circle cx="100" cy="26" r="5" fill="#1899d6"/>`,
   crown: `<path d="M66 44 L72 12 L88 30 L100 4 L112 30 L128 12 L134 44 Z" fill="#ffc800" stroke="#e0a800" stroke-width="3" stroke-linejoin="round"/><circle cx="100" cy="32" r="5" fill="#ff4b4b"/><circle cx="80" cy="36" r="3.5" fill="#1cb0f6"/><circle cx="120" cy="36" r="3.5" fill="#58cc02"/>`,
 };
-function mascot(mood = 'normal', cos = S.account?.cosmetics) {
+// 出戰中的肌肌外觀：登入後用伺服器存的，訪客用手機上的
+function activeLook() {
+  if (S.account) return S.account.cosmetics?.pet || null;
+  const P = localPets();
+  return petLook(P.list.find(p => p.id === P.active), dstr(), S.lastDone);
+}
+const EGG_SPOTS = '<circle cx="80" cy="80" r="10"/><circle cx="122" cy="104" r="13"/><circle cx="88" cy="136" r="8"/><circle cx="128" cy="62" r="6"/>';
+function eggSVG(sp, crack = 0) {
+  return `<svg viewBox="0 0 200 190" aria-label="肌肌蛋"><ellipse cx="100" cy="182" rx="46" ry="6" fill="#000" opacity=".08"/>
+    <path d="M100 22 C140 22 158 90 158 120 C158 156 132 178 100 178 C68 178 42 156 42 120 C42 90 60 22 100 22z" fill="#fffaf0" stroke="${sp.arm}" stroke-width="4"/>
+    <g fill="${sp.body}" opacity=".85">${EGG_SPOTS}</g>
+    ${crack ? `<path d="M64 108 l12 -10 10 12 12 -12 10 12 12 -10 12 10" fill="none" stroke="#3c3c3c" stroke-width="4" stroke-linejoin="round"/>` : ''}
+  </svg>`;
+}
+const BODY = 'M100 30 C150 30 172 70 172 112 C172 156 140 178 100 178 C60 178 28 156 28 112 C28 70 50 30 100 30z';
+const CLOTHES = {
+  tank: () => `<path d="M20 152 Q100 140 180 152 V190 H20z" fill="#1cb0f6"/><path d="M66 150 l-6 -14 M134 150 l6 -14" stroke="#1cb0f6" stroke-width="8" stroke-linecap="round"/>`,
+  hoodie: () => `<path d="M20 148 Q100 134 180 148 V190 H20z" fill="#8e7cc3"/><path d="M84 149 q16 10 32 0" fill="none" stroke="#fff" stroke-width="4"/><rect x="80" y="160" width="40" height="12" rx="6" fill="#7a68b0"/>`,
+  jersey: () => `<path d="M20 150 Q100 138 180 150 V190 H20z" fill="#ff4b4b"/><text x="100" y="174" text-anchor="middle" font-size="22" font-weight="900" fill="#fff" font-family="sans-serif">1</text>`,
+};
+const FEAT = {
+  matcha: '<path d="M100 32 q-4 -22 18 -26 q-2 22 -18 26z" fill="#4caf50"/>',
+  boba: '<rect x="118" y="6" width="8" height="34" rx="3" fill="#ff86c8" transform="rotate(18 122 23)"/>',
+  mango: '<circle cx="104" cy="22" r="9" fill="#e53935"/><path d="M104 14 q6 -10 14 -8" stroke="#558b2f" stroke-width="3" fill="none"/>',
+  mochi: '<ellipse cx="100" cy="40" rx="18" ry="6" fill="#fff" opacity=".7"/>',
+};
+const BRANCH_ART = {
+  leg: a => `<ellipse cx="72" cy="176" rx="22" ry="12" fill="${a}"/><ellipse cx="128" cy="176" rx="22" ry="12" fill="${a}"/>`,
+  chest: a => `<path d="M68 132 q16 -12 30 0 M102 132 q16 -12 30 0" fill="none" stroke="${a}" stroke-width="5" stroke-linecap="round"/>`,
+  core: a => `<g fill="${a}" opacity=".55"><rect x="84" y="130" width="14" height="10" rx="4"/><rect x="102" y="130" width="14" height="10" rx="4"/><rect x="84" y="144" width="14" height="10" rx="4"/><rect x="102" y="144" width="14" height="10" rx="4"/><rect x="84" y="158" width="14" height="10" rx="4"/><rect x="102" y="158" width="14" height="10" rx="4"/></g>`,
+};
+
+function mascot(mood = 'normal', cos = S.account?.cosmetics, look = cos === S.account?.cosmetics || cos === undefined ? activeLook() : cos?.pet) {
+  const sp = SPECIES[look?.species] || SPECIES.jiji;
+  if (look?.stage === 0) return eggSVG(sp, mood === 'happy');
   const eyes = {
     happy: `<path d="M62 92 q12 -14 24 0" /><path d="M114 92 q12 -14 24 0" />`,
     normal: `<circle cx="74" cy="92" r="13" fill="#fff" stroke="none"/><circle cx="126" cy="92" r="13" fill="#fff" stroke="none"/>
@@ -194,12 +229,16 @@ function mascot(mood = 'normal', cos = S.account?.cosmetics) {
     ? `<path d="M36 110 q-18 -20 -10 -42" stroke="#e08600" stroke-width="12" fill="none"/><path d="M164 110 q18 -20 10 -42" stroke="#e08600" stroke-width="12" fill="none"/>
        <rect x="14" y="56" width="24" height="8" rx="3" fill="#555"/><rect x="162" y="56" width="24" height="8" rx="3" fill="#555"/>`
     : `<ellipse cx="34" cy="128" rx="10" ry="16" fill="#e08600" transform="rotate(20 34 128)"/><ellipse cx="166" cy="128" rx="10" ry="16" fill="#e08600" transform="rotate(-20 166 128)"/>`;
-  const face = mood === 'angry' ? '#ff7a5c' : '#ff9f1c';
+  const face = mood === 'angry' ? '#ff7a5c' : sp.body;
   return `<svg viewBox="0 0 200 190" aria-label="肌肌">
     <ellipse cx="100" cy="182" rx="56" ry="6" fill="#000" opacity=".08"/>
-    ${arms}
-    <path d="M100 30 C150 30 172 70 172 112 C172 156 140 178 100 178 C60 178 28 156 28 112 C28 70 50 30 100 30z" fill="${face}"/>
-    <ellipse cx="100" cy="140" rx="44" ry="32" fill="#ffd08a"/>
+    ${arms.replaceAll('#e08600', sp.arm)}
+    ${look?.branch === 'leg' ? BRANCH_ART.leg(sp.arm) : ''}
+    <path d="${BODY}" fill="${face}"/>
+    ${FEAT[look?.species] || ''}
+    <ellipse cx="100" cy="140" rx="44" ry="32" fill="${sp.belly}"/>
+    ${look?.branch && look.branch !== 'leg' ? BRANCH_ART[look.branch](sp.arm) : ''}
+    ${cos?.body && CLOTHES[cos.body] ? `<clipPath id="jjbody"><path d="${BODY}"/></clipPath><g clip-path="url(#jjbody)">${CLOTHES[cos.body]()}</g>` : ''}
     <path d="M36 72 Q100 46 164 72 L166 86 Q100 60 34 86z" fill="${BAND[cos?.band] || BAND.red}"/>
     <path d="M160 74 l22 -8 -4 14z M160 80 l20 6 -10 8z" fill="${BAND[cos?.band] || BAND.red}"/>
     <circle cx="56" cy="114" r="9" fill="#ff6b6b" opacity=".35"/><circle cx="144" cy="114" r="9" fill="#ff6b6b" opacity=".35"/>
@@ -361,11 +400,11 @@ function confetti(n = 40) {
 
 function render() {
   if (view === 'workout') return renderWorkout();
-  const v = { onboard: vOnboard, home: vHome, league: vLeague, friends: vFriends, shop: vShop, me: vMe, finish: vFinish }[view] || vHome;
+  const v = { onboard: vOnboard, home: vHome, pet: vPet, league: vLeague, friends: vFriends, shop: vShop, me: vMe, finish: vFinish }[view] || vHome;
   app.innerHTML = v() + (TABS.some(t => t[0] === view) ? tabs() : '');
   afterRender[view]?.();
 }
-const TABS = [['home', '🏠', '今天'], ['league', '🏆', '聯賽'], ['friends', '👥', '好友'], ['shop', '💎', '商店'], ['me', '👤', '我的']];
+const TABS = [['home', '🏠', '今天'], ['pet', '🐣', '肌肌'], ['league', '🏆', '聯賽'], ['friends', '👥', '好友'], ['shop', '💎', '商店'], ['me', '👤', '我的']];
 function tabs() {
   const badge = { friends: S.pendingFriends };
   return `<nav class="tabs">${TABS.map(([k, i, n]) => `<button data-act="tab" data-v="${k}" class="${view === k ? 'on' : ''}"><i>${i}${badge[k] ? `<em class="dot">${badge[k]}</em>` : ''}</i>${n}</button>`).join('')}</nav>`;
@@ -410,6 +449,7 @@ function vHome() {
   return `${topbar()}
   <div class="hero"><div class="mascot ${moodAnim[m.mood]}">${mascot(m.mood)}</div><div class="bubble ${m.cls}">${esc(m.text)}</div></div>
   ${installBanner()}
+  <div id="pethome">${petHomeCard()}</div>
   ${onlineHomeTop()}
   <div class="card ${doneToday() ? '' : 'hot'}">
     <div class="row between"><h2>今日訓練</h2>${doneToday() ? '<span class="tag g">✅ 已完成</span>' : `<span class="tag o">約 ${estMinutes(plan)} 分鐘</span>`}</div>
@@ -591,6 +631,7 @@ function vFinish() {
       <div class="b"><small>寶石</small>💎 +${r.gems}</div>
       <div class="o"><small>總次數</small>${r.reps}</div>
     </div>
+    ${dropText(r.drops) ? `<div class="card drops"><b>🎒 掉落：${dropText(r.drops)}</b><div class="small mute">${r.petBack ? '肌肌聞到你的汗味，回家了！🏠' : '回「肌肌」分頁餵牠吃'}</div></div>` : r.petBack ? '<div class="card hot"><b>🏠 肌肌回家了！</b></div>' : ''}
     ${r.levelUp ? `<div class="card hot"><b>🎉 升級到 Lv.${levelOf(S.xp)}！</b><div class="small mute">之後的訓練會稍微變難一點點</div></div>` : ''}
     ${r.bonus ? `<div class="card hot"><b>${esc(r.bonus)}</b></div>` : ''}
     ${r.boosted ? '<div class="card hot"><b>⚡ 雙倍經驗券生效！</b></div>' : ''}
@@ -749,6 +790,7 @@ function finishWorkout(partial = false) {
     if (hr < 8) h.early = (h.early || 0) + 1;
     if (hr >= 22) h.night = (h.night || 0) + 1;
     if (W.mini) h.mini = (h.mini || 0) + 1;
+    lastDoneBefore = S.lastDone;
     if (S.lastDone !== today) {
       S.streak = S.lastDone === addDays(today, -1) ? S.streak + 1 : 1;
       S.lastDone = today; streakUp = true;
@@ -766,6 +808,7 @@ function finishWorkout(partial = false) {
   S.xp += xp; S.gems += gems;
   event = null; moodCache = null;
   const newBadges = S.account ? [] : localBadges();
+  const petOut = !S.account && !partial ? localWorkoutPets(W.reps, W.mini) : { drops: null, petBack: false };
   save();
   const payload = { today, hour: new Date().getHours(), reps: W.reps, mini: W.mini, partial };
   if (partial) {
@@ -774,12 +817,13 @@ function finishWorkout(partial = false) {
     submitWorkout(payload).then(() => render());
     return;
   }
-  lastResult = { xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini, badges: newBadges,
+  lastResult = { drops: petOut.drops, petBack: petOut.petBack, xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini, badges: newBadges,
     line: pick(['今天的你，打敗了昨天的你。', '脂肪：我會記住這一天的。', '明天也要來喔，我會想你的。', '你看，其實沒有那麼難嘛！']) };
   W = null; view = 'finish'; render();
   submitWorkout(payload).then(r => {
     if (!r) return;
-    Object.assign(lastResult, { xp: r.result.xp, gems: r.result.gems, bonus: r.result.bonus || lastResult.bonus, boosted: r.result.boosted, friendStreaks: r.result.friendStreaks, badges: r.badges || [] });
+    Object.assign(lastResult, { xp: r.result.xp, gems: r.result.gems, bonus: r.result.bonus || lastResult.bonus, boosted: r.result.boosted, friendStreaks: r.result.friendStreaks, badges: r.badges || [], drops: r.drops, petBack: r.petBack });
+    petCache = null;
     if (view === 'finish') render(); else celebrate(r.badges);
     if (r.badges?.length) setTimeout(() => { fanfare(); coach('badge', { badge: r.badges[0].name }); }, 3500);
   });
@@ -894,7 +938,7 @@ function bindWorkoutInputs() {
 
 /* ================= 事件 ================= */
 const actions = {
-  tab: el => { view = el.dataset.v; render(); scrollTo(0, 0); },
+  tab: el => { view = el.dataset.v; if (view === 'pet') petCache = null; /* 進肌肌分頁一定拿最新的 */ render(); scrollTo(0, 0); },
   home: () => { view = 'home'; render(); },
   start: () => startWorkout(false),
   'start-mini': () => startWorkout(true),
@@ -1108,7 +1152,7 @@ function syncAccount() {
         catch (e) { toast(e.message); }
       }
       if (view === 'onboard' && S.profile) view = 'home';
-      if (!W && ['home', 'league', 'friends', 'shop'].includes(view)) render();
+      if (!W && ['home', 'pet', 'league', 'friends', 'shop'].includes(view)) render();
       if (r.badges?.length && !W && view !== 'finish') celebrate(r.badges);
       else if (r.unread && view === 'home' && !inboxShown && !W) showInbox();
     } catch (e) {
@@ -1163,7 +1207,7 @@ async function onLoggedIn(r) {
 async function buy(item) {
   try {
     const r = await api('/shop/buy', { method: 'POST', body: { today: dstr(), item } });
-    applyUser(r.user); fanfare(); toast('購買成功 ✨'); render();
+    applyUser(r.user); petCache = null; fanfare(); toast('購買成功 ✨'); render();
   } catch (e) { toast(e.message); }
 }
 
@@ -1483,12 +1527,195 @@ async function mergeHistory() {
   } catch { /* 離線 */ }
 }
 
+/* ---------- 養肌肌 ---------- */
+// 訪客：存在手機上（S.pets / S.inv）；登入後以伺服器為準（petCache）
+let petCache = null;
+const INV0 = { kibble: 0, protein: 0, shard: 0 };
+function localPets() {
+  if (!S.pets?.list?.length) {
+    const p = newPet('jiji', 'p' + Date.now().toString(36), dstr(), { xp: 120, full: 70 });
+    S.pets = { active: p.id, list: [p] };
+  }
+  return S.pets;
+}
+/** 統一的資料：{active, pets:[{...pet, status}], inventory, max, shardsPerEgg}；登入後還沒載入回傳 null */
+function petsNow() {
+  if (S.account) return petCache && petCache.date === dstr() ? petCache : null;
+  const P = localPets(), today = dstr();
+  return { active: P.active, max: MAX_PETS, shardsPerEgg: SHARDS_PER_EGG, inventory: { ...INV0, ...S.inv },
+    pets: P.list.map(p => ({ ...p, status: petStatus(p, today, S.lastDone) })) };
+}
+function setPetCache(r) {
+  petCache = { date: dstr(), active: r.active, pets: r.pets, inventory: r.inventory, max: r.max, shardsPerEgg: r.shardsPerEgg };
+  if (r.user) applyUser(r.user);
+}
+async function loadPets(force = false) {
+  if (!S.account) return petsNow();
+  if (!force && petsNow()) return petCache;
+  try { setPetCache(await api(`/pets?today=${dstr()}`)); } catch (e) { toast(e.message); }
+  return petsNow();
+}
+const activePet = D => D?.pets.find(p => p.id === D.active) || D?.pets[0];
+const dropText = d => Object.entries(d || {}).filter(([, v]) => v > 0)
+  .map(([k, v]) => `${k === 'shard' ? SHARD.ico : FOODS[k].ico}×${v}`).join(' ');
+/** 本機掉落＋出戰肌肌記錄（訪客） */
+function localWorkoutPets(reps, mini) {
+  const today = dstr(), P = localPets(), drops = dropsFor(mini ? 'mini' : 'workout');
+  S.inv = addItems(S.inv, drops);
+  const i = P.list.findIndex(p => p.id === P.active);
+  // S.lastDone 已經被更新成今天，用練之前的狀態判斷有沒有離家出走
+  const w = onWorkout(P.list[i], reps, today, lastDoneBefore);
+  P.list[i] = w.pet;
+  return { drops, petBack: w.back };
+}
+let lastDoneBefore = null;
+
+function petScene(cos) { return cos?.scene ? `scene scene-${esc(cos.scene)}` : 'scene'; }
+function petHomeCard() {
+  const D = petsNow(), p = activePet(D);
+  if (!p) return '';
+  const st = p.status;
+  if (!['hungry', 'asleep', 'away'].includes(st.mood)) return '';
+  const msg = { hungry: `${esc(p.name)}肚子餓了（飽足度 ${st.full}）`, asleep: `${esc(p.name)}餓到睡著了 😴`, away: `${esc(p.name)}離家出走了 💔` }[st.mood];
+  const sub = st.mood === 'away' ? '去練一次，牠聞到汗味就會回來' : D.inventory.kibble + D.inventory.protein > 0 ? '你包包裡有食物，快去餵牠' : '練完會掉 🍗 雞胸，帶回來餵牠';
+  return `<div class="card hot"><div class="row"><div class="mascot mini">${mascot(st.mood === 'away' ? 'sad' : 'worried', S.account?.cosmetics, petLook(p, dstr(), S.lastDone))}</div>
+    <div class="grow"><b>${msg}</b><div class="small mute">${sub}</div></div>
+    <button class="btn small orange" data-act="tab" data-v="pet">去看看</button></div></div>`;
+}
+
+function vPet() {
+  const D = petsNow();
+  if (!D) return `${topbar()}<div id="petpage"><p class="center mute">載入中…</p></div>`;
+  return `${topbar()}<div id="petpage">${petPage(D)}</div>`;
+}
+const PET_MOOD = { happy: 'happy', normal: 'normal', hungry: 'worried', asleep: 'sad', away: 'cry' };
+function petPage(D) {
+  const p = activePet(D), st = p.status, sp = SPECIES[p.species], today = dstr();
+  const cos = S.account?.cosmetics || {};
+  const look = petLook(p, today, S.lastDone);
+  const inv = D.inventory;
+  const line = pick(PET_LINES[st.mood]);
+  const stageBar = st.next == null ? `<span class="tag g">${BRANCHES[st.branch]?.ico || ''} ${BRANCHES[st.branch]?.name || ''}型成年</span>`
+    : `<div class="prog"><i style="width:${clamp(st.frac, 0, 1) * 100}%"></i></div><div class="small mute">成長 ${p.xp} / ${st.next}（下一階段：${STAGES[st.stage + 1].name}）</div>`;
+  const food = k => { const f = FOODS[k];
+    return `<button class="food" data-act="pet-feed" data-food="${k}" ${inv[k] > 0 && st.mood !== 'away' && st.full < 100 ? '' : 'disabled'}>
+      <span class="fi">${f.ico}</span><b>${f.name}</b><small>×${inv[k] || 0}・飽足+${f.full}</small></button>`; };
+  const canHatch = inv.shard >= D.shardsPerEgg && D.pets.length < D.max;
+  return `<div class="card pethero ${petScene(cos)}">
+      <div class="mascot big ${st.mood === 'away' ? 'gone' : moodAnim[PET_MOOD[st.mood]]}" style="--s:${st.scale}">${st.mood === 'away' ? '<div class="note">📝</div>' : mascot(PET_MOOD[st.mood], cos, look)}</div>
+    </div>
+    <div class="card">
+      <div class="row between"><h2 class="pname">${esc(p.name)}</h2><button class="link small" data-act="pet-rename">改名</button></div>
+      <div class="row wrap"><span class="tag">${esc(sp.name)}</span><span class="tag r${sp.rare}">${RARITY[sp.rare]}</span><span class="tag o">${st.stageName}</span></div>
+      <div class="bubble pet">${esc(line)}</div>
+      <div class="bar"><span>🍖 飽足度</span><div class="prog ${st.full < 30 ? 'red' : ''}"><i style="width:${st.full}%"></i></div><b>${st.full}</b></div>
+      ${stageBar}
+      ${st.stage === STAGES.length - 1 ? '' : `<p class="small mute">成年時會依你帶牠練最多的部位進化：🦵 腿 ${p.reps?.leg || 0}・💪 胸 ${p.reps?.chest || 0}・🧱 核心 ${p.reps?.core || 0}</p>`}
+    </div>
+    <div class="card"><h3>🎒 背包</h3>
+      <div class="foods">${food('kibble')}${food('protein')}</div>
+      <p class="small mute">${st.mood === 'away' ? '牠離家出走了，先去練一次把牠找回來。' : '一般訓練掉 2~3 個 🍗，有機會掉 🥤 和 🧩。商店也買得到 🥤。'}</p>
+    </div>
+    <div class="card"><div class="row between"><h3>🥚 孵蛋</h3><span class="small mute">${D.pets.length}/${D.max} 隻</span></div>
+      <div class="row"><div class="grow"><div class="prog gold"><i style="width:${Math.min(1, inv.shard / D.shardsPerEgg) * 100}%"></i></div>
+        <div class="small mute">${SHARD.ico} 蛋碎片 ${inv.shard} / ${D.shardsPerEgg}（訓練、寶箱、第 7 天簽到、解鎖徽章都會掉）</div></div>
+        <button class="btn small" data-act="pet-hatch" ${canHatch ? '' : 'disabled'}>孵蛋</button></div>
+    </div>
+    <div class="card"><h3>📖 我的肌肌</h3><div class="pets">${D.pets.map(q => {
+      const qs = q.status, on = q.id === D.active;
+      return `<button class="petc ${on ? 'on' : ''}" data-act="pet-active" data-id="${esc(q.id)}" aria-pressed="${on}">
+        <div class="mascot tiny">${mascot(PET_MOOD[qs.mood] || 'normal', null, petLook(q, today, S.lastDone))}</div>
+        <b>${esc(q.name)}</b><small>${qs.stageName}${on ? '・出戰中' : ''}</small></button>`; }).join('')}
+      ${Object.keys(SPECIES).filter(k => !D.pets.some(q => q.species === k)).map(k => `<div class="petc unknown"><div class="mascot tiny">?</div><b>？？？</b><small>${RARITY[SPECIES[k].rare]}</small></div>`).join('')}
+    </div><p class="small mute">點一下換成出戰的肌肌。出戰中的肌肌會記下你練了哪些部位。</p></div>
+    ${wardrobe(cos)}`;
+}
+function wardrobe(cos) {
+  if (!S.account) return `<div class="card center"><b>👕 衣服和佈景</b><p class="small mute">登入後可以用 💎 在商店買背心、帽T、球衣和健身房、海邊、夜市、太空等佈景</p>
+    <button class="btn blue small" data-act="tab" data-v="me">去登入</button></div>`;
+  return `<div class="card"><div class="row between"><h3>👕 衣櫃</h3><button class="link small" data-act="tab" data-v="shop">去商店買</button></div><div id="wardrobe"><p class="small mute">載入中…</p></div></div>`;
+}
+async function loadWardrobe() {
+  const el = $('#wardrobe');
+  if (!el) return;
+  try {
+    const r = await api(`/shop?today=${dstr()}`);
+    const cos = S.account.cosmetics || {};
+    const own = r.items.filter(i => i.slot && i.owned);
+    el.innerHTML = own.length ? `<div class="chips">${own.map(i => { const on = cos[i.slot] === i.value;
+      return `<button class="chip ${on ? 'on' : ''}" data-act="equip" data-slot="${i.slot}" data-value="${on ? (i.slot === 'band' ? 'red' : '') : i.value}">${i.ico} ${esc(i.name)}</button>`; }).join('')}</div>`
+      : '<p class="small mute">還沒有衣服或佈景，去商店逛逛吧</p>';
+  } catch (e) { el.innerHTML = `<p class="small mute">${esc(e.message)}</p>`; }
+}
+async function petDo(path, body, local) {
+  if (!S.account) {
+    const out = local();
+    if (out?.error) { toast(out.error); return null; }
+    save(); render(); return out || {};
+  }
+  try { const r = await api(`/pets/${path}`, { method: 'POST', body: { today: dstr(), ...body } }); setPetCache(r); render(); return r; }
+  catch (e) { toast(e.message); return null; }
+}
+function grewUp(stage, name) {
+  confetti(40); fanfare();
+  const s = STAGES[stage];
+  modal(`<div class="center"><div class="mascot bounce" style="margin:0 auto">${mascot('happy')}</div>
+    <h2>${esc(name)} 長大了！</h2><p>進入「${s.name}」階段 ✨</p>
+    ${stage === STAGES.length - 1 ? `<p class="small mute">依照你帶牠練的部位，進化成 ${BRANCHES[activePet(petsNow()).status.branch]?.name || ''}型！</p>` : ''}</div>
+    <button class="btn" data-act="mclose">太好了</button>`);
+}
+Object.assign(actions, {
+  'pet-feed': async el => {
+    const food = el.dataset.food, D = petsNow(), p = activePet(D);
+    const r = await petDo('feed', { pet: p.id, food }, () => {
+      const inv = { ...INV0, ...S.inv };
+      if (!(inv[food] > 0)) return { error: `${FOODS[food].name}吃完了，去運動賺吧` };
+      const P = localPets(), i = P.list.findIndex(x => x.id === p.id);
+      const out = feed(P.list[i], food, dstr(), S.lastDone);
+      if (out.error) return out;
+      P.list[i] = out.pet; S.inv = { ...inv, [food]: inv[food] - 1 };
+      return out;
+    });
+    if (!r) return;
+    buzz(30); beep(990, 80);
+    if (r.grew) grewUp(r.stage, p.name); else toast(`${FOODS[food].ico} 好吃！飽足度 +${FOODS[food].full}`);
+  },
+  'pet-hatch': async () => {
+    const r = await petDo('hatch', {}, () => {
+      const inv = { ...INV0, ...S.inv }, P = localPets();
+      if (inv.shard < SHARDS_PER_EGG) return { error: `要 ${SHARDS_PER_EGG} 片蛋碎片才能孵蛋` };
+      if (P.list.length >= MAX_PETS) return { error: `最多養 ${MAX_PETS} 隻` };
+      const sp = hatchSpecies(P.list.map(x => x.species));
+      const p = newPet(sp, 'p' + Date.now().toString(36), dstr());
+      P.list.push(p); P.active = p.id; S.inv = { ...inv, shard: inv.shard - SHARDS_PER_EGG };
+      return { hatched: p.id };
+    });
+    if (!r) return;
+    const p = petsNow()?.pets.find(x => x.id === r.hatched);
+    if (!p) return;
+    confetti(50); fanfare();
+    modal(`<div class="center"><div class="mascot shake" style="margin:0 auto">${mascot('happy', null, { species: p.species, stage: 0 })}</div>
+      <h2>得到一顆${esc(SPECIES[p.species].name)}的蛋！</h2><p class="small mute">${RARITY[SPECIES[p.species].rare]}品種。餵牠吃東西，成長值到 20 就會孵出來。牠已經換成出戰的肌肌了。</p></div>
+      <button class="btn" data-act="mclose">好期待</button>`);
+  },
+  'pet-active': el => petDo('active', { pet: el.dataset.id }, () => { localPets().active = el.dataset.id; }),
+  'pet-rename': () => {
+    const p = activePet(petsNow());
+    const name = prompt('幫肌肌取個名字（最多 12 個字）', p.name);
+    if (name == null) return;
+    const n = name.trim().slice(0, 12);
+    if (!n) return toast('名字不能空白');
+    petDo('rename', { pet: p.id, name: n }, () => { localPets().list.find(x => x.id === p.id).name = n; });
+  },
+});
+
 const afterRender = {
   onboard: () => mountGoogle('gbtn-onb'),
-  home: () => loadQuests(),
+  home: () => { loadQuests(); if (S.account && !petsNow()) loadPets().then(() => { const el = $('#pethome'); if (el && view === 'home') el.innerHTML = petHomeCard(); }); },
   league: () => (S.account ? loadLeague() : mountGoogle('gbtn-wall')),
   friends: () => (S.account ? loadFriends() : mountGoogle('gbtn-wall')),
   shop: () => (S.account ? loadShop() : mountGoogle('gbtn-wall')),
+  pet: async () => { if (S.account) { const had = petsNow(); await loadPets(); if (view !== 'pet') return; if (!had) render(); else loadWardrobe(); } },
   me: () => { drawWeightChart(); mountGoogle('gbtn-me'); loadBadges(); loadHealth(); if (!mergeHistory.done) { mergeHistory.done = true; mergeHistory(); } },
 };
 
@@ -1529,7 +1756,8 @@ Object.assign(actions, {
     try {
       const r = await api('/checkin', { method: 'POST', body: { today: dstr() } });
       applyUser(r.user); questsCache = null; fanfare(); buzz([60, 40, 60]);
-      toast(`簽到第 ${r.day} 天！+💎 ${r.gems}${r.freeze ? ' 和 🧊 連勝凍結' : ''}`);
+      toast(`簽到第 ${r.day} 天！+💎 ${r.gems}${r.freeze ? ' 和 🧊 連勝凍結' : ''}${dropText(r.drops) ? ' ' + dropText(r.drops) : ''}`);
+      petCache = null;
       coach(r.day === 7 ? 'checkin7' : 'checkin', { day: r.day }, false, 0.5);
       render(); celebrate(r.badges);
     } catch (e) { toast(e.message); }
@@ -1538,7 +1766,7 @@ Object.assign(actions, {
     try {
       const r = await api('/quests/claim', { method: 'POST', body: { today: dstr(), id: el.dataset.id } });
       applyUser(r.user); questsCache = { date: dstr(), quests: r.quests, chest: r.chest };
-      fanfare(); toast(`+💎 ${r.gems}`);
+      fanfare(); toast(`+💎 ${r.gems}${dropText(r.drops) ? ' ' + dropText(r.drops) : ''}`); petCache = null;
       if (el.dataset.id === 'chest') { confetti(30); coach('chest', {}, false, 1); }
       render(); celebrate(r.badges);
     } catch (e) { toast(e.message); }
