@@ -12,6 +12,7 @@ function client(name) {
   };
   return { call, login: () => call('POST', '/api/auth/dev', { name }) };
 }
+const bg = r => (r.badges || []).reduce((s, b) => s + b.gems, 0); // 解鎖徽章送的鑽石
 const ok = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('✓', m); };
 const A = client('阿胖' + Date.now() % 1000), B = client('小瘦' + Date.now() % 1000);
 await A.login(); await B.login();
@@ -25,7 +26,7 @@ ok(!(await A.call('POST', '/api/me/import', { today, state: { xp: 9999 } })).imp
 
 // 簽到
 const ci = await A.call('POST', '/api/checkin', { today });
-ok(ci.day === 1 && ci.gems === 10 && ci.user.gems === 130, '簽到第 1 天 +10');
+ok(ci.day === 1 && ci.gems === 10 && ci.user.gems === 130 + bg(ci), '簽到第 1 天 +10');
 await A.call('POST', '/api/checkin', { today }).then(() => ok(false, '重複簽到應失敗'), () => ok(true, '不能重複簽到'));
 
 // 好友
@@ -47,6 +48,8 @@ ok(bi.messages.some(m => m.kind === 'nudge'), 'B 收到戳一下：' + bi.messag
 const w = await A.call('POST', '/api/workouts', { today, hour: 8, reps: { squat: 36, pushup: 15, plank: 40 } });
 ok(w.result.streakUp && w.user.streak === 1 && w.result.xp === 91 + 30 + 1, `A 完成訓練 +${w.result.xp} XP 連勝 1`);
 const w2 = await B.call('POST', '/api/workouts', { today, hour: 20, reps: { jack: 40 } });
+ok(w.badges.some(b => b.key === 'workouts:1'), '解鎖徽章：' + w.badges.map(b => `${b.ico}${b.name}・${b.tierName}`).join('、'));
+ok((await A.call('POST', '/api/workouts', { today, hour: 9, reps: { squat: 5 } })).badges.length === 0, '同樣的徽章不會重複發');
 ok(w2.result.friendStreaks[0]?.streak === 1, 'A、B 同一天都運動 → 好友連勝 1');
 ok((await A.call('GET', '/api/inbox')).messages.some(m => m.kind === 'friend-streak'), 'A 收到好友連勝通知');
 
@@ -68,6 +71,35 @@ const lb = await A.call('GET', '/api/leaderboard/friends');
 ok(lb.members.length === 2 && lb.members[0].me, '好友週排行：A 第一');
 const lg = await A.call('GET', '/api/league');
 ok(lg.joined && lg.members.length >= 2, `聯賽：${lg.tierIcon} ${lg.tierName}，組內 ${lg.members.length} 人`);
+
+// 成就徽章牆
+const wall = await A.call('GET', '/api/achievements');
+ok(wall.count >= 4 && wall.badges.find(b => b.id === 'workouts').level === 1, `徽章牆：已解鎖 ${wall.count} 枚`);
+ok((await B.call('GET', `/api/achievements?user=${(await A.call('GET', `/api/me?today=${today}`)).user.id}`)).name, '好友可以看彼此的徽章');
+
+// iPhone 健康 App 匯入（捷徑用 Bearer 金鑰，不帶 cookie）
+const { token } = await A.call('POST', '/api/health/token');
+ok(/^ilf_[A-Za-z0-9]{32}$/.test(token), '產生捷徑金鑰');
+const shortcut = (body, auth = `Bearer ${token}`, q = '', ct = 'application/json') => fetch(`${BASE}/api/health/import${q}`, {
+  method: 'POST', headers: { authorization: auth, 'content-type': ct }, body: ct.includes('json') ? JSON.stringify(body) : new URLSearchParams(body) });
+let hr = await shortcut({ weight: '91.2 kg', bodyFat: '0.281', date: `${today}T07:30:00+08:00` });
+let hj = await hr.json();
+ok(hr.status === 200 && hj.imported === 1 && hj.badges.some(b => b.key === 'health:1'), '捷徑匯入體重 + 解鎖 🍎 徽章：' + hj.message.replace(/\n/g, ' / '));
+hr = await shortcut({ weight: ['90.8 kg', '91.5 kg'], date: [today, '2026-01-01'] }, undefined, '?text=1');
+const txt = await hr.text();
+ok(hr.status === 200 && hr.headers.get('content-type').startsWith('text/plain') && txt.includes('共 2 天'), '?text=1 回純文字給捷徑通知：' + txt.split('\n')[0]);
+hr = await shortcut({ weight: '90.5', date: today }, undefined, '', 'application/x-www-form-urlencoded');
+ok(hr.status === 200, '捷徑用表單格式也可以');
+const hist = await A.call('GET', `/api/history?today=${today}`);
+const tw = hist.weights.find(x => x.date === today);
+ok(tw.kg === 90.5 && tw.source === 'health' && tw.bodyFat === 28.1, `歷史紀錄有體脂與來源：${tw.kg} kg ${tw.bodyFat}%`);
+hr = await shortcut({ weight: 'abc' });
+ok(hr.status === 400, `看不懂的體重 → 400（${hr.status}）`);
+ok((await shortcut({ weight: 80 }, 'Bearer ilf_' + 'x'.repeat(32))).status === 401, '錯的金鑰 → 401');
+const st = await A.call('GET', '/api/health/status');
+ok(st.hasToken && st.lastUsed && st.lastImport.kg === 90.5, '狀態：金鑰已建立、有最近同步');
+await A.call('POST', '/api/health/token/revoke');
+ok((await shortcut({ weight: 80 })).status === 401, '停用後舊金鑰失效');
 
 // 刪帳號
 await B.call('DELETE', '/api/me');

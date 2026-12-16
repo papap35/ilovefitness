@@ -22,3 +22,26 @@ jobs:
         run: npm test
       - name: 打包檢查
         run: npx wrangler deploy --dry-run --outdir dist
+
+  e2e:
+    name: E2E 跑版檢查（桌機 / 平板 / 手機）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 安裝 Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Playwright
+        run: npx playwright test
+      - name: 上傳報告與截圖
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14

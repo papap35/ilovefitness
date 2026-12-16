@@ -2,9 +2,10 @@
 // 紀錄寫在和 wrangler 相同的 d1_migrations 表，兩種方式可以混用。
 import m0001 from '../migrations/0001_init.sql';
 import m0002 from '../migrations/0002_push.sql';
+import m0003 from '../migrations/0003_achievements_health.sql';
 import { splitSql } from './util.js';
 
-const MIGRATIONS = [['0001_init.sql', m0001], ['0002_push.sql', m0002]];
+const MIGRATIONS = [['0001_init.sql', m0001], ['0002_push.sql', m0002], ['0003_achievements_health.sql', m0003]];
 
 let ready = null;
 export function ensureSchema(db) {
