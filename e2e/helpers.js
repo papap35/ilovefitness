@@ -34,6 +34,8 @@ export async function prepare(page, state) {
       window.SpeechSynthesisUtterance ||= class { constructor(t) { this.text = t; } };
       window.speechSynthesis = { speak() {}, cancel() {}, pause() {}, resume() {}, getVoices: () => [], speaking: false, pending: false, addEventListener() {}, onvoiceschanged: null };
     }
+    // 各瀏覽器內建的聲音不同（Linux WebKit 只有美式英文），測試一律當作沒有系統聲音，結果才一致
+    if (window.speechSynthesis) window.speechSynthesis.getVoices = () => [];
     if (window.speechSynthesis) window.speechSynthesis.speak = u => { if (u.text.trim()) window.__said.push({ text: u.text, lang: u.lang, pitch: u.pitch, rate: u.rate }); };
   }, state ?? null);
 }
