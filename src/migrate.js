@@ -1,9 +1,10 @@
 // Worker 自己套用資料庫 migrations，讓 Cloudflare Workers Builds 只跑 `npx wrangler deploy` 也能用。
 // 紀錄寫在和 wrangler 相同的 d1_migrations 表，兩種方式可以混用。
 import m0001 from '../migrations/0001_init.sql';
+import m0002 from '../migrations/0002_push.sql';
 import { splitSql } from './util.js';
 
-const MIGRATIONS = [['0001_init.sql', m0001]];
+const MIGRATIONS = [['0001_init.sql', m0001], ['0002_push.sql', m0002]];
 
 let ready = null;
 export function ensureSchema(db) {

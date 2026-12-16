@@ -24,8 +24,10 @@
 | 📊 排行榜 | 聯賽組內排名＋好友週排行 |
 | 💎 鑽石商店 | 連勝凍結 100、連勝修復 350、雙倍經驗券 150、肌肌造型（頭帶、墨鏡、棒球帽、皇冠） |
 | 🔔 收件匣 | 被戳、被加油、好友邀請、好友連勝、聯賽升降級 |
+| 📲 Web Push 推播 | App 沒開也會跳通知：被戳／加油、好友練完了、好友邀請、好友連勝、聯賽結算；**每日提醒**（依你手機時區、在你設定的時間）和 22:00 **「連勝快斷了」警告**。可分別關掉「每日」和「好友」兩類 |
 
 - 第一次登入時，訪客模式累積的進度會自動帶上雲端（只會帶一次）
+- 推播用 WebCrypto 自己實作 RFC 8291（aes128gcm）＋ VAPID，不需要第三方服務；VAPID 金鑰第一次用到時自動產生並存在 D1（想自己管可以設 `VAPID_PRIVATE_JWK` secret）。iPhone 需要 iOS 16.4 以上，而且要「加入主畫面」後從主畫面打開
 - 鑽石異動都記在 `gem_ledger`；經驗值上限、重複訓練減半、日期驗證等基本防作弊
 
 ## 專案結構
@@ -38,6 +40,8 @@ src/league.js      聯賽分組與每週結算
 migrations/        D1 資料表
 test/              單元測試（npm test）與 API 冒煙測試（test/smoke.mjs）
 src/migrate.js     Worker 自動建立/更新資料表
+src/push.js        Web Push 加密、VAPID、送出推播
+src/reminders.js   每 15 分鐘依時區送每日提醒／連勝警告
 .github/workflows/ci.yml  每次 push / PR 跑測試與打包檢查
 ```
 
@@ -74,7 +78,7 @@ feature/xxx ──PR（CI 要綠）──▶ main ──Cloudflare 自動部署�
 - **Workers + Static Assets**：API＋前端（`public/_headers` 設定 CSP、允許動作感測器等安全標頭）
 - **Workers Builds**：連動 GitHub 自動部署
 - **D1**：使用者、訓練、好友、聯賽、鑽石流水帳
-- **Cron Triggers**：每週一 00:00（台灣時間）結算聯賽、每小時清過期登入
+- **Cron Triggers**：每 15 分鐘送每日提醒推播、結算到期的聯賽（週一 00:00 台灣時間）、清過期登入
 - **Rate Limiting**：登入每 IP 每分鐘 10 次、寫入每人每分鐘 60 次
 - **Observability**：Workers Logs，在後台 → `ilovefitness` → Logs 看錯誤
 
@@ -88,5 +92,6 @@ printf 'DEV_LOGIN=1\nGOOGLE_CLIENT_ID=你的ID\n' > .dev.vars   # DEV_LOGIN 只�
 npm run dev                  # http://localhost:8787
 npm test                     # 遊戲規則與 Google token 驗證的單元測試
 node test/smoke.mjs          # 對本機 Worker 跑完整 API 流程
+node test/push-mock.mjs      # 用假的推播服務測推播（要用 npx wrangler dev --test-scheduled 啟動）
 ```
 手機感測器需要 HTTPS（或 localhost）。

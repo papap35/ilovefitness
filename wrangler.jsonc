@@ -7,7 +7,7 @@
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/__scheduled"] // /__scheduled 只在 wrangler dev --test-scheduled 有作用，用來在本機觸發 cron
   },
   "d1_databases": [
     {
@@ -30,7 +30,7 @@
   "vars": {
     "APP_TZ_OFFSET_MIN": "480"
   },
-  // 每週一 00:00（台灣時間）結算聯賽 = 週日 16:00 UTC；每小時也順便清過期 session
-  "triggers": { "crons": ["0 16 * * SUN", "17 * * * *"] },
+  // 每 15 分鐘：依各使用者時區送每日提醒推播、結算到期的聯賽（週一 00:00 台灣時間）、清過期 session
+  "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true }
 }

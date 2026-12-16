@@ -21,7 +21,7 @@ export async function addLeagueXp(db, user, xp, now, off) {
 }
 
 /** 結算所有已經結束、還沒結算的組（cron 會跑，讀取聯賽時也會順便跑一次） */
-export async function settleDue(db, now, off) {
+export async function settleDue(db, now, off, onMessage) {
   const week = weekKey(now, off);
   const groups = await db.prepare('SELECT id, week, tier FROM league_groups WHERE week < ? AND settled = 0 LIMIT 50').bind(week).all();
   let n = 0;
@@ -42,6 +42,8 @@ export async function settleDue(db, now, off) {
         .bind(r.user_id, 'league', msg + (r.gems ? ` 獎勵 💎 ${r.gems}` : ''), t));
     }
     if (stmts.length) await db.batch(stmts);
+    if (onMessage) for (const r of out) await onMessage(r.user_id, r.result === 'up' ? `升級到${TIERS[r.newTier]}聯賽了！${r.gems ? `獎勵 💎 ${r.gems}` : ''}`
+      : r.result === 'down' ? `掉到${TIERS[r.newTier]}聯賽了……這週要討回來！` : `上週第 ${r.rank} 名，保級成功${r.gems ? `，獎勵 💎 ${r.gems}` : ''}。`);
     n++;
   }
   return n;
