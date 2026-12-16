@@ -284,7 +284,7 @@ select { min-width: 0; text-overflow: ellipsis; }
 .pcard .grow { display: flex; flex-direction: column; min-width: 0; }
 .pcard .btn.small { flex: none; }
 
-/* ===== 養肌肌 ===== */
+/* ===== 養麻吉 ===== */
 .pethero { position: relative; display: flex; justify-content: center; align-items: flex-end; min-height: 230px; padding: 10px; overflow: hidden;
   background: linear-gradient(#f0f9ff, #fff 70%); }
 .pethero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 34px; background: #e9f9dc; z-index: 0; }

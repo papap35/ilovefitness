@@ -6,7 +6,7 @@ const T = '2026-12-16';
 const add = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const seq = (...xs) => { let i = 0; return () => xs[i++ % xs.length]; };
 
-test('成長階段：蛋 → 寶寶 → 小肌 → 少年 → 成年', () => {
+test('成長階段：蛋 → 寶寶 → 幼幼 → 少年 → 成年', () => {
   assert.equal(stageOf(0), 0);
   assert.equal(stageOf(19), 0);
   assert.equal(stageOf(20), 1);
@@ -39,7 +39,7 @@ test('飽足度每天下降，餓到 0 會睡著，太久沒運動會離家出�
 });
 
 test('成長進度條', () => {
-  const s = petStatus(newPet('jiji', 'a', T, { xp: 70 }), T, T); // 寶寶 20 → 小肌 120
+  const s = petStatus(newPet('jiji', 'a', T, { xp: 70 }), T, T); // 寶寶 20 → 幼幼 120
   assert.equal(s.stageName, '寶寶');
   assert.equal(s.next, 120);
   assert.equal(s.frac, 0.5);
@@ -107,7 +107,7 @@ test('掉落物', () => {
   assert.deepEqual(addItems(undefined, {}), { kibble: 0, protein: 0, shard: 0 });
 });
 
-test('孵蛋：先孵沒有的品種，不會孵出柳丁肌肌，稀有的機率比較低', () => {
+test('孵蛋：先孵沒有的品種，不會孵出柳丁麻吉，稀有的機率比較低', () => {
   const all = Object.keys(SPECIES).filter(k => k !== 'jiji');
   const counts = Object.fromEntries(all.map(k => [k, 0]));
   let x = 0;

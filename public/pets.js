@@ -1,25 +1,25 @@
-// 養肌肌：品種、成長、飽足度、進化、掉落（前端訪客模式和 Worker 共用，純函式）
+// 養麻吉：品種、成長、飽足度、進化、掉落（前端訪客模式和 Worker 共用，純函式）
 //
-// 一隻肌肌：{ id, species, name, xp, full, at, reps: {leg, chest, core}, born }
-//   xp   成長值，決定階段（蛋 → 寶寶 → 小肌 → 少年 → 成年）
+// 一隻麻吉：{ id, species, name, xp, full, at, reps: {leg, chest, core}, born }
+//   xp   成長值，決定階段（蛋 → 寶寶 → 幼幼 → 少年 → 成年）
 //   full 上次記錄時的飽足度（0~100），at 是那天的日期；每天會餓 FULL_DECAY
-//   reps 這隻肌肌出戰時你練的次數，成年時決定往哪個方向進化
+//   reps 這隻麻吉出戰時你練的次數，成年時決定往哪個方向進化
 // 不會死掉：餓到 0 會睡著，太久沒運動會「離家出走」，練一次就回來。
 
 export const SPECIES = {
-  jiji: { name: '柳丁肌肌', body: '#ff9f1c', belly: '#ffd08a', arm: '#e08600', rare: 0 },
-  mochi: { name: '麻糬肌肌', body: '#ffb3c7', belly: '#fff0f4', arm: '#f28aa8', rare: 1 },
-  tofu: { name: '豆腐肌肌', body: '#efe8d6', belly: '#ffffff', arm: '#cfc4a8', rare: 1 },
-  matcha: { name: '抹茶肌肌', body: '#8bc34a', belly: '#dcedc8', arm: '#689f38', rare: 2 },
-  boba: { name: '珍奶肌肌', body: '#c69c6d', belly: '#f1dcc0', arm: '#9c7246', rare: 2 },
-  mango: { name: '芒果冰肌肌', body: '#ffd54f', belly: '#fff8d6', arm: '#f9a825', rare: 3 },
+  jiji: { name: '柳丁麻吉', body: '#ff9f1c', belly: '#ffd08a', arm: '#e08600', rare: 0 },
+  mochi: { name: '草莓麻吉', body: '#ffb3c7', belly: '#fff0f4', arm: '#f28aa8', rare: 1 },
+  tofu: { name: '豆腐麻吉', body: '#efe8d6', belly: '#ffffff', arm: '#cfc4a8', rare: 1 },
+  matcha: { name: '抹茶麻吉', body: '#8bc34a', belly: '#dcedc8', arm: '#689f38', rare: 2 },
+  boba: { name: '珍奶麻吉', body: '#c69c6d', belly: '#f1dcc0', arm: '#9c7246', rare: 2 },
+  mango: { name: '芒果冰麻吉', body: '#ffd54f', belly: '#fff8d6', arm: '#f9a825', rare: 3 },
 };
 export const RARITY = ['普通', '少見', '稀有', '傳說'];
 
 export const STAGES = [
   { id: 'egg', name: '蛋', xp: 0, scale: 0.7 },
   { id: 'baby', name: '寶寶', xp: 20, scale: 0.72 },
-  { id: 'kid', name: '小肌', xp: 120, scale: 0.84 },
+  { id: 'kid', name: '幼幼', xp: 120, scale: 0.84 },
   { id: 'teen', name: '少年', xp: 350, scale: 0.93 },
   { id: 'adult', name: '成年', xp: 800, scale: 1 },
 ];
@@ -32,7 +32,7 @@ export const BRANCHES = {
 const PART = { squat: 'leg', lunge: 'leg', jack: 'leg', knee: 'leg', pushup: 'chest', situp: 'core', plank: 'core' };
 
 export const FOODS = {
-  kibble: { ico: '🍗', name: '能量雞胸', full: 25, xp: 12, desc: '訓練掉落' },
+  kibble: { ico: '🍙', name: '能量飯糰', full: 25, xp: 12, desc: '訓練掉落' },
   protein: { ico: '🥤', name: '高蛋白奶昔', full: 50, xp: 35, desc: '商店 💎 40' },
 };
 export const SHARD = { ico: '🧩', name: '蛋碎片' };
@@ -70,7 +70,7 @@ export function petStatus(pet, today, lastWorkout) {
   };
 }
 
-/** 外觀：給畫肌肌的函式用，也存在 cosmetics.pet 讓好友看得到 */
+/** 外觀：給畫麻吉的函式用，也存在 cosmetics.pet 讓好友看得到 */
 export function petLook(pet, today, lastWorkout) {
   if (!pet) return null;
   const st = petStatus(pet, today, lastWorkout);
@@ -81,13 +81,13 @@ export function newPet(species, id, today, opts = {}) {
   return { id, species, name: opts.name || SPECIES[species].name, xp: opts.xp ?? 0, full: opts.full ?? 60, at: today, reps: { leg: 0, chest: 0, core: 0 }, born: today };
 }
 
-/** 餵食：回傳新的肌肌；不能餵回傳錯誤字串 */
+/** 餵食：回傳新的麻吉；不能餵回傳錯誤字串 */
 export function feed(pet, food, today, lastWorkout) {
   const f = FOODS[food];
   if (!f) return { error: '沒有這種食物' };
   const st = petStatus(pet, today, lastWorkout);
-  if (st.mood === 'away') return { error: '肌肌離家出走了……先去練一次把牠找回來' };
-  if (st.full >= 100) return { error: '肌肌吃飽了，等一下再餵' };
+  if (st.mood === 'away') return { error: '麻吉離家出走了……先去練一次把牠找回來' };
+  if (st.full >= 100) return { error: '麻吉吃飽了，等一下再餵' };
   const before = st.stage;
   const next = { ...pet, full: Math.min(100, st.full + f.full), at: today, xp: (pet.xp || 0) + f.xp };
   const after = stageOf(next.xp);
@@ -95,7 +95,7 @@ export function feed(pet, food, today, lastWorkout) {
   return { pet: next, grew: after > before, stage: after };
 }
 
-/** 練完：出戰中的肌肌記下你練了哪些部位；離家出走的會回來 */
+/** 練完：出戰中的麻吉記下你練了哪些部位；離家出走的會回來 */
 export function onWorkout(pet, reps, today, lastWorkout) {
   if (!pet) return { pet };
   const st = petStatus(pet, today, lastWorkout);
@@ -134,11 +134,11 @@ export function hatchSpecies(owned = [], rng = Math.random) {
   return list[list.length - 1];
 }
 
-/** 肌肌說的話（寵物頁面用） */
+/** 麻吉說的話（寵物頁面用） */
 export const PET_LINES = {
   happy: ['吃飽飽，今天也要一起練喔！', '我感覺自己變強壯了 💪', '你是最棒的飼主！'],
-  normal: ['有點餓了……練完記得帶雞胸回來', '今天要練什麼？', '我在等你喔'],
-  hungry: ['肚子好餓……咕嚕咕嚕', '可以給我一點雞胸嗎……', '餓到沒力氣長肌肉了'],
-  asleep: ['（餓到睡著了……zzz）', '（夢裡在吃雞胸……）'],
-  away: ['肌肌離家出走了。留了一張紙條：「你都不運動，我去找會運動的人了」', '肌肌不見了……去練一次，牠聞到汗味就會回來'],
+  normal: ['有點餓了……練完記得帶飯糰回來', '今天要練什麼？', '我在等你喔'],
+  hungry: ['肚子好餓……咕嚕咕嚕', '可以給我一點飯糰嗎……', '餓到沒力氣長肌肉了'],
+  asleep: ['（餓到睡著了……zzz）', '（夢裡在吃飯糰……）'],
+  away: ['麻吉離家出走了。留了一張紙條：「你都不運動，我去找會運動的人了」', '麻吉不見了……去練一次，牠聞到汗味就會回來'],
 };

@@ -31,7 +31,7 @@ test('純文字或空的推播也不會壞', async () => {
   const sw = loadSW();
   await sw.fire('push', pushData('純文字'));
   await sw.fire('push', pushData(undefined));
-  assert.deepEqual(sw.shown.map(n => [n.title, n.body]), [['肌肌健身', '純文字'], ['肌肌健身', '']]);
+  assert.deepEqual(sw.shown.map(n => [n.title, n.body]), [['麻吉健身', '純文字'], ['麻吉健身', '']]);
 });
 test('點通知：沒有開著的視窗 → 開新視窗到指定頁', async () => {
   const sw = loadSW();

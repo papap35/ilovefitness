@@ -1,4 +1,4 @@
--- 肌肌健身 D1 schema
+-- 麻吉健身 D1 schema
 
 CREATE TABLE users (
   id            TEXT PRIMARY KEY,

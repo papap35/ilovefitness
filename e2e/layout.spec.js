@@ -87,10 +87,10 @@ test.describe('訪客模式', () => {
     }
     await expect(page.locator('.finish')).toBeVisible();
     await expect(page.locator('.finish .newb')).toContainText('勤勞的肌肉');
-    await expect(page.locator('.finish .drops')).toContainText('🍗');
+    await expect(page.locator('.finish .drops')).toContainText('🍙');
     await expectNoLayoutBreak(page, '11-finish');
     expect(shots.has('active')).toBeTruthy();
-    // 語音教練：預設撒嬌肌肌、台灣中文；每句都要填好變數
+    // 語音教練：預設撒嬌麻吉、台灣中文；每句都要填好變數
     const said = await spoken(page);
     expect(said.length).toBeGreaterThan(8);
     for (const x of said) { expect(x.text).not.toMatch(/[{}]|undefined|NaN/); expect(x.lang).toBe('zh-TW'); }
@@ -98,20 +98,20 @@ test.describe('訪客模式', () => {
   });
 });
 
-test.describe('養肌肌', () => {
+test.describe('養麻吉', () => {
   test('訪客：餵食、長大、孵蛋、換出戰、6 個分頁塞得下', async ({ page }) => {
     const t = today();
     const pet = (id, species, name, xp, full) => ({ id, species, name, xp, full, at: t, reps: { leg: 40, chest: 30, core: 10 }, born: t });
     await prepare(page, guestState({ inv: { kibble: 3, protein: 1, shard: 12 }, pets: { active: 'a', list: [
-      pet('a', 'jiji', '柳丁肌肌', 115, 20), pet('b', 'matcha', '抹茶肌肌很長很長的名字', 900, 80), pet('c', 'mango', '芒果冰', 0, 0)] } }));
+      pet('a', 'jiji', '柳丁麻吉', 115, 20), pet('b', 'matcha', '抹茶麻吉很長很長的名字', 900, 80), pet('c', 'mango', '芒果冰', 0, 0)] } }));
     await page.goto('/');
-    // 首頁提醒肌肌餓了
+    // 首頁提醒麻吉餓了
     await expect(page.locator('#pethome')).toContainText('肚子餓了');
     await tab(page, 'pet');
     await expect(page.locator('.pethero .mascot svg')).toBeVisible();
     await expect(page.locator('.pets .petc')).toHaveCount(6); // 3 隻 + 3 個還沒孵到的品種
     await expectNoLayoutBreak(page, '30-pet-guest');
-    // 餵一次就從「寶寶」長成「小肌」
+    // 餵一次就從「寶寶」長成「幼幼」
     await page.locator('[data-act=pet-feed][data-food=kibble]').click();
     await expect(page.locator('.msheet')).toContainText('長大了');
     await expectNoLayoutBreak(page, '31-pet-grew');
@@ -124,10 +124,10 @@ test.describe('養肌肌', () => {
     await page.locator('.msheet [data-act=mclose]').click();
     await expect(page.locator('.pets .petc:not(.unknown)')).toHaveCount(4);
     await expect(page.locator('.petc.on')).toContainText('蛋');
-    // 換成成年的抹茶肌肌
+    // 換成成年的抹茶麻吉
     await page.locator('.petc[data-id=b]').click();
     await expect(page.locator('.petc.on')).toContainText('出戰中');
-    await expect(page.locator('.pname')).toHaveText('抹茶肌肌很長很長的名字');
+    await expect(page.locator('.pname')).toHaveText('抹茶麻吉很長很長的名字');
     await expect(page.locator('.tag.g')).toContainText('大力士・成年');
     await expectNoLayoutBreak(page, '33-pet-adult');
     const st = await page.evaluate(() => JSON.parse(localStorage.getItem('ilf-state-v1')));
@@ -180,7 +180,7 @@ test.describe('登入後', () => {
     const b = await devLogin(request, '隔壁很會練的阿明' + suffix);
     // 自己
     await devLogin(page.request, '超級無敵想變瘦的小胖胖' + suffix);
-    await apiCall(page.request, 'POST', '/me/import', { today: today(), state: { gems: 2000 } }); // 夠買肌肌的佈景和衣服
+    await apiCall(page.request, 'POST', '/me/import', { today: today(), state: { gems: 2000 } }); // 夠買麻吉的佈景和衣服
     const bMe = await apiCall(request, 'GET', `/me?today=${new Date().toISOString().slice(0, 10)}`);
     await apiCall(page.request, 'POST', '/friends/request', { code: bMe.user.friendCode });
     const inc = await apiCall(request, 'GET', `/friends?today=${new Date().toISOString().slice(0, 10)}`);
@@ -218,7 +218,7 @@ test.describe('登入後', () => {
     await expect(page.locator('#shop .shopi').first()).toBeVisible();
     await expectNoLayoutBreak(page, '25-shop');
 
-    // 養肌肌：買佈景、衣服、奶昔 → 肌肌分頁換上、餵食
+    // 養麻吉：買佈景、衣服、奶昔 → 麻吉分頁換上、餵食
     for (const item of ['scene-park', 'body-hoodie', 'protein']) await apiCall(page.request, 'POST', '/shop/buy', { today: today(), item });
     await tab(page, 'pet');
     await expect(page.locator('#wardrobe .chip')).toHaveCount(2);

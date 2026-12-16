@@ -1,4 +1,4 @@
-// 肌肌健身 Cloudflare Worker：靜態檔 + /api
+// 麻吉健身 Cloudflare Worker：靜態檔 + /api
 import { HttpError, bad, json, clamp, int, checkToday, addDays, weekKey, DATE_RE, sha256Hex, randomCode } from './util.js';
 import { verifyGoogleIdToken, upsertUser, createSession, getUserId, destroySession } from './auth.js';
 import {
@@ -71,9 +71,9 @@ function publicUser(u, today) {
   };
 }
 
-/* ---------- 養肌肌 ---------- */
+/* ---------- 養麻吉 ---------- */
 const rand = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
-/** 第一次用到時送一隻柳丁肌肌（已經是「小肌」，就是原本首頁那隻） */
+/** 第一次用到時送一隻柳丁麻吉（已經是「幼幼」，就是原本首頁那隻） */
 function petsOf(u, today) {
   const P = { active: null, list: [], ...u.pets };
   if (!P.list.length) {
@@ -82,7 +82,7 @@ function petsOf(u, today) {
   }
   return P;
 }
-/** 出戰中的肌肌外觀存在 cosmetics.pet，好友列表、排行榜不用多查就畫得出來 */
+/** 出戰中的麻吉外觀存在 cosmetics.pet，好友列表、排行榜不用多查就畫得出來 */
 function withLook(u, P, today, lastWorkout = u.last_done) {
   const a = P.list.find(p => p.id === P.active) || P.list[0];
   return { ...u.cosmetics, pet: petLook(a, today, lastWorkout) };
@@ -239,7 +239,7 @@ route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
   const { n: sessionsToday } = await db.prepare('SELECT COUNT(*) AS n FROM workouts WHERE user_id = ? AND date = ? AND mini != ?').bind(uid, today, PARTIAL).first();
   const lastDoneBefore = u.last_done;
   const r = award(u, today, { total, mini, partial, sessionsToday });
-  // 掉落物（中途放棄沒有）；出戰的肌肌記下練了哪些部位
+  // 掉落物（中途放棄沒有）；出戰的麻吉記下練了哪些部位
   const drops = partial ? {} : dropsFor(mini ? 'mini' : 'workout', rand);
   const P = petsOf(u, today);
   const ai = P.list.findIndex(p => p.id === P.active);
@@ -274,8 +274,8 @@ async function onFirstWorkoutOfDay(env, ctx, u, today) {
       stmts.push(inbox(db, f.fid, 'friend-streak', `🤝 你和 ${u.name} 的好友連勝來到 ${streak} 天！`, u.id));
       notify(ctx, env, f.fid, { title: `🤝 好友連勝 ${streak} 天`, body: `你和 ${u.name} 今天都練完了，繼續保持！`, tag: 'ilf-friend', url: '/?tab=friends' });
     } else {
-      stmts.push(inbox(db, f.fid, 'friend-done', `💪 ${u.name} 已經完成今天的訓練了。你呢？肌肌在看喔 👀`, u.id));
-      notify(ctx, env, f.fid, { title: `💪 ${u.name} 已經練完了`, body: f.last_both === addDays(today, -1) ? `你們的 ${f.streak} 天好友連勝就靠你了……` : '你呢？肌肌在看喔 👀', tag: 'ilf-friend', url: '/' });
+      stmts.push(inbox(db, f.fid, 'friend-done', `💪 ${u.name} 已經完成今天的訓練了。你呢？麻吉在看喔 👀`, u.id));
+      notify(ctx, env, f.fid, { title: `💪 ${u.name} 已經練完了`, body: f.last_both === addDays(today, -1) ? `你們的 ${f.streak} 天好友連勝就靠你了……` : '你呢？麻吉在看喔 👀', tag: 'ilf-friend', url: '/' });
     }
   }
   if (stmts.length) await db.batch(stmts);
@@ -414,7 +414,7 @@ const NUDGES = [
   '{n} 戳了你一下：你今天還沒動喔 👀',
   '{n} 說：我都在等你了，快去運動！',
   '{n} 正盯著你的連勝……不要讓它斷掉 😏',
-  '{n}：肌肌跟我說你今天在偷懶。',
+  '{n}：麻吉跟我說你今天在偷懶。',
   '{n} 戳了你：10 分鐘而已，你可以的！',
 ];
 const CHEERS = ['{n} 幫你加油：今天的你超讚 🔥', '{n} 給你一個讚 👍 繼續保持！', '{n}：被你激勵到了，我也要去練！'];
@@ -549,7 +549,7 @@ route('POST', '/api/push/unsubscribe', async ({ env, uid, body }) => {
 
 route('POST', '/api/push/test', async ({ env, uid }) => {
   const u = await loadUser(env.DB, uid);
-  const r = await pushToUser(env, uid, { title: '肌肌來囉 👋', body: `${u.name}，推播開好了！之後偷懶我會直接找上門 😏`, tag: 'ilf-test', url: '/' });
+  const r = await pushToUser(env, uid, { title: '麻吉來囉 👋', body: `${u.name}，推播開好了！之後偷懶我會直接找上門 😏`, tag: 'ilf-test', url: '/' });
   if (!r.sent && !r.failed) throw bad('這個帳號還沒有裝置開啟推播');
   return r;
 });
@@ -562,7 +562,7 @@ route('POST', '/api/push/prefs', async ({ env, uid, body }) => {
   return { user: publicUser(u) };
 });
 
-/* ---------- 養肌肌 ---------- */
+/* ---------- 養麻吉 ---------- */
 async function petAction(env, uid, today, fn) {
   const u = await loadUser(env.DB, uid);
   const P = petsOf(u, today);
@@ -570,7 +570,7 @@ async function petAction(env, uid, today, fn) {
   await saveUser(env.DB, u, { pets: P, inventory: out.inventory || u.inventory, cosmetics: withLook(u, P, today) });
   return { ...out, ...petsView(u, P, today), user: publicUser(u, today) };
 }
-const findPet = (P, id) => { const p = P.list.find(x => x.id === id); if (!p) throw bad('沒有這隻肌肌'); return p; };
+const findPet = (P, id) => { const p = P.list.find(x => x.id === id); if (!p) throw bad('沒有這隻麻吉'); return p; };
 
 route('GET', '/api/pets', async ({ env, uid, url }) => {
   const today = checkToday(url.searchParams.get('today'));
@@ -656,7 +656,7 @@ route('POST', '/api/health/import', async ({ env, req, url, body }) => {
     : json({ ...data, message: msg, ...(status >= 400 ? { error: msg } : {}) }, status));
   const m = (req.headers.get('authorization') || '').match(/^Bearer\s+(ilf_[A-Za-z0-9]{20,64})$/);
   const row = m && await env.DB.prepare('SELECT user_id FROM health_tokens WHERE token_hash = ?').bind(await sha256Hex(m[1])).first();
-  if (!row) return reply(401, '❌ 金鑰不對，請到肌肌健身「我的 → iPhone 健康 App」重新複製');
+  if (!row) return reply(401, '❌ 金鑰不對，請到麻吉健身「我的 → iPhone 健康 App」重新複製');
   const u = await loadUser(env.DB, row.user_id);
   const { rows, errors } = normalizeImport(body, u.tz_offset ?? offset(env));
   if (!rows.length) return reply(400, `❌ 沒有收到體重資料${errors.length ? '：' + errors[0] : '，請確認捷徑有把「健康樣本」放進 weight 欄位'}`, { imported: 0, errors });
@@ -675,7 +675,7 @@ route('POST', '/api/health/import', async ({ env, req, url, body }) => {
   if (rows.length > 1) msg += `（共 ${rows.length} 天）`;
   if (latest && prev) {
     const d = Math.round((latest.kg - prev.kg) * 10) / 10;
-    msg += d < 0 ? `\n比上次少 ${-d} kg，肌肌超開心 🥳` : d > 0 ? `\n比上次多 ${d} kg……今天多做一組吧 👀` : '\n持平，穩住！';
+    msg += d < 0 ? `\n比上次少 ${-d} kg，麻吉超開心 🥳` : d > 0 ? `\n比上次多 ${d} kg……今天多做一組吧 👀` : '\n持平，穩住！';
   }
   if (newBadges.length) msg += `\n🏅 解鎖：${newBadges.map(b => b.name + '・' + b.tierName).join('、')}`;
   return reply(200, msg, { ok: true, imported: rows.length, rows, errors, badges: newBadges });

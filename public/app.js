@@ -1,4 +1,4 @@
-// 肌肌健身 — 會情勒、會數次數、會講話的健身 PWA
+// 麻吉健身 — 會情勒、會數次數、會講話的健身 PWA
 // 純前端、無建置步驟。訪客資料存在 localStorage；登入後以 Cloudflare 上的伺服器為準。
 import { api, config, renderGoogleButton } from './api.js';
 import { evaluate, progress, badgeInfo, BADGES, TIER_NAMES } from './badges.js';
@@ -90,7 +90,7 @@ const EX = {
   pushup: { name: '伏地挺身', ico: '💪', mode: 'touch', base: 5, step: 3, gap: 450,
             how: '手機放在地上、臉的正下方，每次下去用鼻子或下巴碰一下螢幕', form: '身體一直線，太難就跪姿也可以' },
   plank:  { name: '棒式', ico: '🧱', mode: 'timer', base: 20, step: 10, unit: '秒',
-            how: '手機放在地上看得到的地方，身體晃太大肌肌會發現', form: '手肘在肩膀正下方，肚子收緊，屁股不要翹' },
+            how: '手機放在地上看得到的地方，身體晃太大麻吉會發現', form: '手肘在肩膀正下方，肚子收緊，屁股不要翹' },
 };
 const ROT = [
   ['squat', 'pushup', 'plank'],
@@ -117,7 +117,7 @@ function planFor(date = dstr(), mini = false) {
 
 /* ================= 情勒文案 ================= */
 const LINES = {
-  newbie: ['嗨 {name}！我是肌肌 🧡 從今天開始我會每天盯著你。', '第一天最難。做完今天的，我就不吵你（才怪）。', '我們來打賭：你連三天都做不到。證明我錯吧。'],
+  newbie: ['嗨 {name}！我是麻吉 🧡 從今天開始我會每天盯著你。', '第一天最難。做完今天的，我就不吵你（才怪）。', '我們來打賭：你連三天都做不到。證明我錯吧。'],
   done: ['今天做完了！我就知道你不會丟下我 🥹', '{streak} 天連勝！你的脂肪正在發抖。', '你今天閃閃發亮 ✨ 明天也要來喔，我會等你。', '做得好！明天同一時間，不見不散。'],
   morning: ['早安 {name}！今天的運動還沒做喔，10 分鐘就好。', '早上動一動，整天都是你的 💪', '今天還沒動。沒關係，我很有耐心……暫時。'],
   noon: ['{name}，我已經等你一個早上了……', '午休滑手機滑得很開心嘛？順便動一下？', '我不是在催你，我只是每五分鐘看一次門口。'],
@@ -126,8 +126,8 @@ const LINES = {
   night: ['已經這麼晚了……你是不是忘記我了 😢', '我不哭。我只是……眼睛流汗。', '只剩 {hoursLeft} 小時，連勝就要歸零了。', '做個 3 分鐘急救版也好，拜託。'],
   broken: ['你消失了 {days} 天。{lost} 天的連勝……沒了。我沒有怪你，我只是一個人在這裡數日子。', '我還以為你只是忙……{lost} 天的努力就這樣 🥲 今天重新開始好嗎？', '{lost} 天連勝歸零了。但我還在。你還在嗎？'],
   frozen: ['你偷懶了 {n} 天，我幫你用了連勝凍結……這次就原諒你。下次不要讓我擔心了。'],
-  quit: ['你確定？肌肌已經幫你暖好身了……', '放棄的話，今天的你會贏過明天的你嗎？', '就差一點點了，你真的要走嗎？', '好啊，走啊。我不會難過的。（轉過身去）'],
-  idle: ['還在嗎？肌肌在看你喔', '不要偷懶，動起來！', '我知道你可以的，再一下！', '停太久了，肌肉要冷掉囉'],
+  quit: ['你確定？麻吉已經幫你暖好身了……', '放棄的話，今天的你會贏過明天的你嗎？', '就差一點點了，你真的要走嗎？', '好啊，走啊。我不會難過的。（轉過身去）'],
+  idle: ['還在嗎？麻吉在看你喔', '不要偷懶，動起來！', '我知道你可以的，再一下！', '停太久了，肌肉要冷掉囉'],
 };
 function fill(t, extra = {}) {
   const now = new Date();
@@ -164,7 +164,7 @@ const ACC = {
   cap: `<path d="M44 74 Q100 4 156 74 Q100 58 44 74z" fill="#1cb0f6"/><path d="M146 70 q34 -4 46 10 q-24 6 -50 0z" fill="#1899d6"/><circle cx="100" cy="26" r="5" fill="#1899d6"/>`,
   crown: `<path d="M66 44 L72 12 L88 30 L100 4 L112 30 L128 12 L134 44 Z" fill="#ffc800" stroke="#e0a800" stroke-width="3" stroke-linejoin="round"/><circle cx="100" cy="32" r="5" fill="#ff4b4b"/><circle cx="80" cy="36" r="3.5" fill="#1cb0f6"/><circle cx="120" cy="36" r="3.5" fill="#58cc02"/>`,
 };
-// 出戰中的肌肌外觀：登入後用伺服器存的，訪客用手機上的
+// 出戰中的麻吉外觀：登入後用伺服器存的，訪客用手機上的
 function activeLook() {
   if (S.account) return S.account.cosmetics?.pet || null;
   const P = localPets();
@@ -172,7 +172,7 @@ function activeLook() {
 }
 const EGG_SPOTS = '<circle cx="80" cy="80" r="10"/><circle cx="122" cy="104" r="13"/><circle cx="88" cy="136" r="8"/><circle cx="128" cy="62" r="6"/>';
 function eggSVG(sp, crack = 0) {
-  return `<svg viewBox="0 0 200 190" aria-label="肌肌蛋"><ellipse cx="100" cy="182" rx="46" ry="6" fill="#000" opacity=".08"/>
+  return `<svg viewBox="0 0 200 190" aria-label="麻吉蛋"><ellipse cx="100" cy="182" rx="46" ry="6" fill="#000" opacity=".08"/>
     <path d="M100 22 C140 22 158 90 158 120 C158 156 132 178 100 178 C68 178 42 156 42 120 C42 90 60 22 100 22z" fill="#fffaf0" stroke="${sp.arm}" stroke-width="4"/>
     <g fill="${sp.body}" opacity=".85">${EGG_SPOTS}</g>
     ${crack ? `<path d="M64 108 l12 -10 10 12 12 -12 10 12 12 -10 12 10" fill="none" stroke="#3c3c3c" stroke-width="4" stroke-linejoin="round"/>` : ''}
@@ -188,7 +188,7 @@ const FEAT = {
   matcha: '<path d="M100 32 q-4 -22 18 -26 q-2 22 -18 26z" fill="#4caf50"/>',
   boba: '<rect x="118" y="6" width="8" height="34" rx="3" fill="#ff86c8" transform="rotate(18 122 23)"/>',
   mango: '<circle cx="104" cy="22" r="9" fill="#e53935"/><path d="M104 14 q6 -10 14 -8" stroke="#558b2f" stroke-width="3" fill="none"/>',
-  mochi: '<ellipse cx="100" cy="40" rx="18" ry="6" fill="#fff" opacity=".7"/>',
+  mochi: '<path d="M100 44 c-14 -2 -18 -18 -10 -26 c4 -4 16 -4 20 0 c8 8 4 24 -10 26z" fill="#ff4b6e"/><g fill="#ffe08a"><circle cx="96" cy="26" r="1.6"/><circle cx="104" cy="30" r="1.6"/><circle cx="98" cy="36" r="1.6"/></g><path d="M92 19 q8 -10 16 0 q-8 4 -16 0z" fill="#4caf50"/>',
 };
 // 成年後的樣子：用道具表現，不畫身體部位
 const BRANCH_ART = {
@@ -238,7 +238,7 @@ function mascot(mood = 'normal', cos = S.account?.cosmetics, look = cos === S.ac
        <rect x="3" y="60" width="24" height="9" rx="4" fill="#555"/><rect x="173" y="60" width="24" height="9" rx="4" fill="#555"/>`
     : `<ellipse cx="22" cy="130" rx="10" ry="15" fill="#e08600" transform="rotate(20 22 130)"/><ellipse cx="178" cy="130" rx="10" ry="15" fill="#e08600" transform="rotate(-20 178 130)"/>`;
   const face = mood === 'angry' ? '#ff7a5c' : sp.body;
-  return `<svg viewBox="0 0 200 190" aria-label="肌肌">
+  return `<svg viewBox="0 0 200 190" aria-label="麻吉">
     <ellipse cx="100" cy="182" rx="56" ry="6" fill="#000" opacity=".08"/>
     ${look?.branch === 'chest' ? BRANCH_ART.chest() : ''}
     ${arms.replaceAll('#e08600', sp.arm)}
@@ -414,7 +414,7 @@ function render() {
   app.innerHTML = v() + (TABS.some(t => t[0] === view) ? tabs() : '');
   afterRender[view]?.();
 }
-const TABS = [['home', '🏠', '今天'], ['pet', '🐣', '肌肌'], ['league', '🏆', '聯賽'], ['friends', '👥', '好友'], ['shop', '💎', '商店'], ['me', '👤', '我的']];
+const TABS = [['home', '🏠', '今天'], ['pet', '🐣', '麻吉'], ['league', '🏆', '聯賽'], ['friends', '👥', '好友'], ['shop', '💎', '商店'], ['me', '👤', '我的']];
 function tabs() {
   const badge = { friends: S.pendingFriends };
   return `<nav class="tabs">${TABS.map(([k, i, n]) => `<button data-act="tab" data-v="${k}" class="${view === k ? 'on' : ''}"><i>${i}${badge[k] ? `<em class="dot">${badge[k]}</em>` : ''}</i>${n}</button>`).join('')}</nav>`;
@@ -433,7 +433,7 @@ function topbar() {
 /* ---------- 開始設定 ---------- */
 function vOnboard() {
   return `<div class="hero"><div class="mascot bounce">${mascot('normal')}</div>
-    <div class="bubble">嗨！我是肌肌 🧡<br>從今天開始，我會每天提醒你運動。<br>不來的話……我會很難過喔。</div></div>
+    <div class="bubble">嗨！我是麻吉 🧡<br>從今天開始，我會每天提醒你運動。<br>不來的話……我會很難過喔。</div></div>
   <form id="onb" class="card">
     <h2>先認識一下你</h2>
     <label class="f">怎麼稱呼你？</label><input name="name" required maxlength="12" placeholder="例如：小明">
@@ -443,8 +443,8 @@ function vOnboard() {
     <label class="f">強度</label>
     <div class="seg">${[1, 2, 3].map(d => `<label><input type="radio" name="difficulty" value="${d}" ${d === 1 ? 'checked' : ''}>${['', '🙂 輕鬆', '😤 普通', '🔥 地獄'][d]}</label>`).join('')}</div>
     <label class="f">每天幾點提醒你？</label><input name="reminder" type="time" value="20:00">
-    <p class="small mute">每天大約 8–15 分鐘。手機帶在身上，肌肌會自己幫你數次數、用語音陪你練。</p>
-    <button class="btn">開始被肌肌盯</button>
+    <p class="small mute">每天大約 8–15 分鐘。手機帶在身上，麻吉會自己幫你數次數、用語音陪你練。</p>
+    <button class="btn">開始被麻吉盯</button>
   </form>
   <div class="card center"><p class="small mute">已經有帳號？換手機也能接著練</p><div class="gbtn" id="gbtn-onb"></div></div>`;
 }
@@ -570,7 +570,7 @@ function vSettings() {
     <button class="btn" style="margin-top:14px">儲存</button>
   </form>
   <div class="card">
-    <h2>提醒（讓肌肌來情勒你）</h2>
+    <h2>提醒（讓麻吉來情勒你）</h2>
     ${pushCard(notifState)}
     <p class="small mute">也可以加一個<b>行事曆每日提醒</b>當備案：</p>
     <button class="btn ghost" data-act="ics">📅 加到行事曆（每天提醒）</button>
@@ -592,7 +592,7 @@ function vSettings() {
     <h2>資料</h2>
     <div class="row"><button class="btn ghost" data-act="export">匯出備份</button><button class="btn red" data-act="reset">全部重來</button></div>
   </div>
-  <p class="center small mute">肌肌健身 v2・${S.account ? '資料已同步到雲端' : '訪客模式：資料只存在這支手機'}</p>`;
+  <p class="center small mute">麻吉健身 v2・${S.account ? '資料已同步到雲端' : '訪客模式：資料只存在這支手機'}</p>`;
 }
 
 /* ---------- 語音教練設定 ---------- */
@@ -641,7 +641,7 @@ function vFinish() {
       <div class="b"><small>寶石</small>💎 +${r.gems}</div>
       <div class="o"><small>總次數</small>${r.reps}</div>
     </div>
-    ${dropText(r.drops) ? `<div class="card drops"><b>🎒 掉落：${dropText(r.drops)}</b><div class="small mute">${r.petBack ? '肌肌聞到你的汗味，回家了！🏠' : '回「肌肌」分頁餵牠吃'}</div></div>` : r.petBack ? '<div class="card hot"><b>🏠 肌肌回家了！</b></div>' : ''}
+    ${dropText(r.drops) ? `<div class="card drops"><b>🎒 掉落：${dropText(r.drops)}</b><div class="small mute">${r.petBack ? '麻吉聞到你的汗味，回家了！🏠' : '回「麻吉」分頁餵牠吃'}</div></div>` : r.petBack ? '<div class="card hot"><b>🏠 麻吉回家了！</b></div>' : ''}
     ${r.levelUp ? `<div class="card hot"><b>🎉 升級到 Lv.${levelOf(S.xp)}！</b><div class="small mute">之後的訓練會稍微變難一點點</div></div>` : ''}
     ${r.bonus ? `<div class="card hot"><b>${esc(r.bonus)}</b></div>` : ''}
     ${r.boosted ? '<div class="card hot"><b>⚡ 雙倍經驗券生效！</b></div>' : ''}
@@ -811,7 +811,7 @@ function finishWorkout(partial = false) {
         bonus = `🏆 ${S.streak} 天里程碑！獎勵 💎 ${S.streak * 5}`;
         if (S.streak === 7 && S.freezes < 2) { S.freezes++; bonus += '＋🧊 連勝凍結 1 個'; }
       }
-      if (S.lostStreak && S.streak > S.lostStreak) { bonus ||= `你超越了之前斷掉的 ${S.lostStreak} 天連勝！肌肌哭了（開心的那種）`; S.lostStreak = 0; }
+      if (S.lostStreak && S.streak > S.lostStreak) { bonus ||= `你超越了之前斷掉的 ${S.lostStreak} 天連勝！麻吉哭了（開心的那種）`; S.lostStreak = 0; }
     }
   }
   h.xp = (h.xp || 0) + xp;
@@ -899,7 +899,7 @@ function renderWorkout() {
       <div class="small">🔒 口袋模式・${e.name}</div>
       <div class="big-count" id="lnum">${W.count}</div><div>/ ${s.target}</div>
       <div class="meter"><i id="lmeter"></i></div>
-      <p class="small" style="opacity:.7;max-width:280px">手機收進口袋或貼好就可以開始做了，肌肌會用聲音報數。</p>
+      <p class="small" style="opacity:.7;max-width:280px">手機收進口袋或貼好就可以開始做了，麻吉會用聲音報數。</p>
       <div class="hold" id="hold"><i></i>長按 1 秒解鎖</div></div>` : '';
   app.innerHTML = `<div class="wk">
     <div class="bar"><button class="x" data-act="quit" aria-label="離開">✕</button><div class="prog"><i style="width:${progress * 100}%"></i></div></div>
@@ -948,7 +948,7 @@ function bindWorkoutInputs() {
 
 /* ================= 事件 ================= */
 const actions = {
-  tab: el => { view = el.dataset.v; if (view === 'pet') petCache = null; /* 進肌肌分頁一定拿最新的 */ render(); scrollTo(0, 0); },
+  tab: el => { view = el.dataset.v; if (view === 'pet') petCache = null; /* 進麻吉分頁一定拿最新的 */ render(); scrollTo(0, 0); },
   home: () => { view = 'home'; render(); },
   start: () => startWorkout(false),
   'start-mini': () => startWorkout(true),
@@ -975,7 +975,7 @@ const actions = {
     if (p === 'granted') {
       await registerPeriodic();
       const reg = await navigator.serviceWorker?.ready;
-      reg?.showNotification('肌肌健身', { body: '通知開好了！之後我會準時來情勒你 😏', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' });
+      reg?.showNotification('麻吉健身', { body: '通知開好了！之後我會準時來情勒你 😏', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' });
     }
     render();
   },
@@ -1033,7 +1033,7 @@ app.addEventListener('submit', e => {
     save(); render();
     if (S.account) api('/weights', { method: 'POST', body: { today: dstr(), kg } }).then(r => { questsCache = null; applyUser(r.user); celebrate(r.badges); }).catch(() => {});
     else { const nb = localBadges(); if (nb.length) { save(); setTimeout(() => celebrate(nb), 1200); } }
-    toast(prev == null ? '記好了！' : kg < prev ? `比上次少 ${(prev - kg).toFixed(1)} kg！肌肌超開心 🥳` : kg > prev ? `多了 ${(kg - prev).toFixed(1)} kg……今天多做一組吧 👀` : '持平，穩住！');
+    toast(prev == null ? '記好了！' : kg < prev ? `比上次少 ${(prev - kg).toFixed(1)} kg！麻吉超開心 🥳` : kg > prev ? `多了 ${(kg - prev).toFixed(1)} kg……今天多做一組吧 👀` : '持平，穩住！');
   }
 });
 app.addEventListener('change', async e => {
@@ -1094,7 +1094,7 @@ async function enablePush() {
   }
   const p = await Notification.requestPermission();
   S.settings.notify = p === 'granted'; save();
-  if (p !== 'granted') { toast('通知權限沒開……肌肌找不到你了 😢', 3000); return false; }
+  if (p !== 'granted') { toast('通知權限沒開……麻吉找不到你了 😢', 3000); return false; }
   if (!(await ensurePushSubscription(true))) return false;
   try { await api('/push/test', { method: 'POST' }); toast('推播開好了！應該馬上會收到一則測試通知 🔔', 3500); }
   catch { toast('推播開好了 🔔'); }
@@ -1209,7 +1209,7 @@ async function onLoggedIn(r) {
   }
   modal('');
   await syncAccount();
-  toast(r.created ? '歡迎加入！肌肌會在雲端繼續盯著你 ☁️' : '歡迎回來 👋 肌肌等你很久了');
+  toast(r.created ? '歡迎加入！麻吉會在雲端繼續盯著你 ☁️' : '歡迎回來 👋 麻吉等你很久了');
   if (view === 'onboard' && S.profile) view = 'home';
   render();
 }
@@ -1249,7 +1249,7 @@ function onlineHomeTop() {
   if (!a) return '';
   let h = '';
   if (a.canRepair && a.lostStreak) h += `<div class="card hot"><div class="row"><div style="font-size:36px">🩹</div>
-    <div class="grow"><b>救回你的 ${a.lostStreak} 天連勝</b><div class="small mute">斷掉 2 天內還來得及……肌肌幫你保留著。</div></div>
+    <div class="grow"><b>救回你的 ${a.lostStreak} 天連勝</b><div class="small mute">斷掉 2 天內還來得及……麻吉幫你保留著。</div></div>
     <button class="btn small orange" data-act="buy" data-item="repair">💎 350</button></div></div>`;
   const c = a.checkin;
   if (c) h += `<div class="card ${c.done ? '' : 'hot'}"><div class="row between"><h3>📅 每日簽到</h3><span class="small mute">連續 7 天送 🧊</span></div>
@@ -1264,7 +1264,7 @@ function pushPrompt() {
   if (pushSupported() && Notification.permission === 'denied') return '';
   const iosBrowser = isIOS() && !isStandalone();
   return `<div class="card hot"><div class="row"><div style="font-size:36px">🔔</div>
-    <div class="grow"><b>開啟推播，讓肌肌找得到你</b><div class="small mute">${iosBrowser
+    <div class="grow"><b>開啟推播，讓麻吉找得到你</b><div class="small mute">${iosBrowser
       ? 'iPhone 要先用 Safari「分享 →加入主畫面」，再從主畫面打開才能收推播'
       : '被好友戳、連勝快斷、聯賽結算都會直接跳通知'}</div></div>
     ${iosBrowser ? '' : '<button class="btn small" data-act="notify">開啟</button>'}</div>
@@ -1274,7 +1274,7 @@ function onlineHomeBottom() {
   if (S.account) return `${pushPrompt()}<div class="card" id="quests"><h3>🎯 每日任務</h3><p class="small mute">載入中…</p></div>`;
   if (backend === false) return '';
   return `<div class="card center"><b>🔓 登入 Google 解鎖更多</b>
-    <p class="small mute">每日簽到・每日任務・好友互戳・每週聯賽・鑽石商店・肌肌造型・雲端備份</p>
+    <p class="small mute">每日簽到・每日任務・好友互戳・每週聯賽・鑽石商店・麻吉造型・雲端備份</p>
     <button class="btn blue" data-act="tab" data-v="me">去登入</button></div>`;
 }
 async function loadQuests() {
@@ -1374,7 +1374,7 @@ async function loadFriends() {
         ${f.doneToday
           ? `<button class="btn small ${f.cheered ? 'ghost' : 'orange'}" data-act="poke" data-kind="cheer" data-id="${f.id}" ${f.cheered ? 'disabled' : ''}>${f.cheered ? '已加油' : '👏 加油'}</button>`
           : `<button class="btn small ${f.nudged ? 'ghost' : 'red'}" data-act="poke" data-kind="nudge" data-id="${f.id}" ${f.nudged ? 'disabled' : ''}>${f.nudged ? '已戳' : '👉 戳他'}</button>`}</div>`).join('')
-        : '<p class="small mute">還沒有好友。把代碼分享出去，找人一起被肌肌情勒吧！</p>'}</div>
+        : '<p class="small mute">還沒有好友。把代碼分享出去，找人一起被麻吉情勒吧！</p>'}</div>
       ${r.outgoing.length ? `<p class="small mute center">等待回覆：${r.outgoing.map(f => esc(f.name)).join('、')}</p>` : ''}`;
     if (S.pendingFriends === 0) $('nav.tabs .dot')?.remove();
   } catch (e) { el.innerHTML = `<p class="center mute">${esc(e.message)}</p>`; }
@@ -1382,7 +1382,7 @@ async function loadFriends() {
 
 /* ---------- 商店 ---------- */
 function vShop() {
-  if (!S.account) return topbar() + loginWall('💎', '鑽石商店', '用運動、簽到、任務、聯賽賺來的鑽石，買連勝凍結、連勝修復、雙倍經驗券，還有肌肌的新造型！');
+  if (!S.account) return topbar() + loginWall('💎', '鑽石商店', '用運動、簽到、任務、聯賽賺來的鑽石，買連勝凍結、連勝修復、雙倍經驗券，還有麻吉的新造型！');
   return `${topbar()}<div class="card center"><div class="mascot bounce" style="margin:0 auto">${mascot('happy')}</div>
     <h2>💎 ${S.gems}</h2><p class="small mute">運動、簽到、任務、聯賽前三名都能賺鑽石</p></div><div id="shop"><p class="center mute">載入中…</p></div>`;
 }
@@ -1403,7 +1403,7 @@ async function loadShop() {
       return `<div class="shopi"><span class="si">${i.ico}</span><div class="grow"><b>${i.name}</b><div class="small mute">${i.desc}${extra}</div></div>${btn}</div>`;
     };
     el.innerHTML = `<div class="card"><h3>道具</h3>${r.items.filter(i => !i.slot).map(item).join('')}</div>
-      <div class="card"><h3>肌肌造型</h3>${r.items.filter(i => i.slot).map(item).join('')}</div>`;
+      <div class="card"><h3>麻吉造型</h3>${r.items.filter(i => i.slot).map(item).join('')}</div>`;
   } catch (e) { el.innerHTML = `<p class="center mute">${esc(e.message)}</p>`; }
 }
 
@@ -1475,7 +1475,7 @@ function healthCard() {
 function healthBody() {
   const h = healthState || {};
   const last = h.lastImport ? `最近同步：${h.lastImport.date} ${h.lastImport.kg} kg${h.lastImport.bodyFat != null ? `・體脂 ${h.lastImport.bodyFat}%` : ''}` : '還沒有同步過';
-  const intro = `<p class="small">小米體重計 → <b>Zepp Life / 小米運動健康</b> → <b>Apple 健康</b> → <b>iOS 捷徑</b> → 肌肌。<br>
+  const intro = `<p class="small">小米體重計 → <b>Zepp Life / 小米運動健康</b> → <b>Apple 健康</b> → <b>iOS 捷徑</b> → 麻吉。<br>
     網頁 App 不能直接讀 HealthKit，所以用一個捷徑每天把體重送過來，設好之後量完體重就會自動同步。</p>`;
   if (!h.hasToken && !healthToken) return `${intro}<button class="btn blue" data-act="health-token">🔑 產生捷徑金鑰</button>`;
   const steps = `<ol class="steps small">
@@ -1483,7 +1483,7 @@ function healthBody() {
     <li>打開「<b>捷徑</b>」App → ＋ 新增捷徑。</li>
     <li>加入「<b>尋找健康樣本</b>」：類型「體重」、排序「開始日期・最新到最舊」、限制 <b>1</b> 筆。<br><span class="mute">（想同步體脂再加一個「體脂肪百分比」）</span></li>
     <li>加入「<b>取得 URL 內容</b>」：網址貼上下面的網址，方法 <b>POST</b>；<br>標頭 <code>Authorization</code> ＝ <code>Bearer 你的金鑰</code>；<br>要求本文選 <b>JSON</b>：<code>weight</code> ＝ 健康樣本、<code>date</code> ＝ 健康樣本的「開始日期」、<code>bodyFat</code> ＝ 體脂樣本（選填）。</li>
-    <li>加入「<b>顯示通知</b>」，內容選「URL 的內容」，就能看到肌肌的回覆。</li>
+    <li>加入「<b>顯示通知</b>」，內容選「URL 的內容」，就能看到麻吉的回覆。</li>
     <li>自動化 → 個人自動化 → <b>App</b> → 選 Zepp Life →「已關閉」→ 執行這個捷徑，關掉「執行前先詢問」。量完體重關掉 App 就同步了。</li></ol>`;
   return `${intro}<p class="small"><b class="okc">${esc(last)}</b>${h.lastUsed ? `<br><span class="mute">捷徑上次連線 ${ago(h.lastUsed)}</span>` : ''}</p>
     <label class="f">網址</label><div class="copy"><code>${esc(healthUrl())}</code><button class="btn small ghost" data-act="copy" data-text="${esc(healthUrl())}">複製</button></div>
@@ -1537,7 +1537,7 @@ async function mergeHistory() {
   } catch { /* 離線 */ }
 }
 
-/* ---------- 養肌肌 ---------- */
+/* ---------- 養麻吉 ---------- */
 // 訪客：存在手機上（S.pets / S.inv）；登入後以伺服器為準（petCache）
 let petCache = null;
 const INV0 = { kibble: 0, protein: 0, shard: 0 };
@@ -1568,7 +1568,7 @@ async function loadPets(force = false) {
 const activePet = D => D?.pets.find(p => p.id === D.active) || D?.pets[0];
 const dropText = d => Object.entries(d || {}).filter(([, v]) => v > 0)
   .map(([k, v]) => `${k === 'shard' ? SHARD.ico : FOODS[k].ico}×${v}`).join(' ');
-/** 本機掉落＋出戰肌肌記錄（訪客） */
+/** 本機掉落＋出戰麻吉記錄（訪客） */
 function localWorkoutPets(reps, mini) {
   const today = dstr(), P = localPets(), drops = dropsFor(mini ? 'mini' : 'workout');
   S.inv = addItems(S.inv, drops);
@@ -1587,7 +1587,7 @@ function petHomeCard() {
   const st = p.status;
   if (!['hungry', 'asleep', 'away'].includes(st.mood)) return '';
   const msg = { hungry: `${esc(p.name)}肚子餓了（飽足度 ${st.full}）`, asleep: `${esc(p.name)}餓到睡著了 😴`, away: `${esc(p.name)}離家出走了 💔` }[st.mood];
-  const sub = st.mood === 'away' ? '去練一次，牠聞到汗味就會回來' : D.inventory.kibble + D.inventory.protein > 0 ? '你包包裡有食物，快去餵牠' : '練完會掉 🍗 雞胸，帶回來餵牠';
+  const sub = st.mood === 'away' ? '去練一次，牠聞到汗味就會回來' : D.inventory.kibble + D.inventory.protein > 0 ? '你包包裡有食物，快去餵牠' : '練完會掉 🍙 飯糰，帶回來餵牠';
   return `<div class="card hot"><div class="row"><div class="mascot mini">${mascot(st.mood === 'away' ? 'sad' : 'worried', S.account?.cosmetics, petLook(p, dstr(), S.lastDone))}</div>
     <div class="grow"><b>${msg}</b><div class="small mute">${sub}</div></div>
     <button class="btn small orange" data-act="tab" data-v="pet">去看看</button></div></div>`;
@@ -1624,20 +1624,20 @@ function petPage(D) {
     </div>
     <div class="card"><h3>🎒 背包</h3>
       <div class="foods">${food('kibble')}${food('protein')}</div>
-      <p class="small mute">${st.mood === 'away' ? '牠離家出走了，先去練一次把牠找回來。' : '一般訓練掉 2~3 個 🍗，有機會掉 🥤 和 🧩。商店也買得到 🥤。'}</p>
+      <p class="small mute">${st.mood === 'away' ? '牠離家出走了，先去練一次把牠找回來。' : '一般訓練掉 2~3 個 🍙，有機會掉 🥤 和 🧩。商店也買得到 🥤。'}</p>
     </div>
     <div class="card"><div class="row between"><h3>🥚 孵蛋</h3><span class="small mute">${D.pets.length}/${D.max} 隻</span></div>
       <div class="row"><div class="grow"><div class="prog gold"><i style="width:${Math.min(1, inv.shard / D.shardsPerEgg) * 100}%"></i></div>
         <div class="small mute">${SHARD.ico} 蛋碎片 ${inv.shard} / ${D.shardsPerEgg}（訓練、寶箱、第 7 天簽到、解鎖徽章都會掉）</div></div>
         <button class="btn small" data-act="pet-hatch" ${canHatch ? '' : 'disabled'}>孵蛋</button></div>
     </div>
-    <div class="card"><h3>📖 我的肌肌</h3><div class="pets">${D.pets.map(q => {
+    <div class="card"><h3>📖 我的麻吉</h3><div class="pets">${D.pets.map(q => {
       const qs = q.status, on = q.id === D.active;
       return `<button class="petc ${on ? 'on' : ''}" data-act="pet-active" data-id="${esc(q.id)}" aria-pressed="${on}">
         <div class="mascot tiny">${mascot(PET_MOOD[qs.mood] || 'normal', null, petLook(q, today, S.lastDone))}</div>
         <b>${esc(q.name)}</b><small>${qs.stageName}${on ? '・出戰中' : ''}</small></button>`; }).join('')}
       ${Object.keys(SPECIES).filter(k => !D.pets.some(q => q.species === k)).map(k => `<div class="petc unknown"><div class="mascot tiny">?</div><b>？？？</b><small>${RARITY[SPECIES[k].rare]}</small></div>`).join('')}
-    </div><p class="small mute">點一下換成出戰的肌肌。出戰中的肌肌會記下你練了哪些部位。</p></div>
+    </div><p class="small mute">點一下換成出戰的麻吉。出戰中的麻吉會記下你練了哪些部位。</p></div>
     ${wardrobe(cos)}`;
 }
 function wardrobe(cos) {
@@ -1705,13 +1705,13 @@ Object.assign(actions, {
     if (!p) return;
     confetti(50); fanfare();
     modal(`<div class="center"><div class="mascot shake" style="margin:0 auto">${mascot('happy', null, { species: p.species, stage: 0 })}</div>
-      <h2>得到一顆${esc(SPECIES[p.species].name)}的蛋！</h2><p class="small mute">${RARITY[SPECIES[p.species].rare]}品種。餵牠吃東西，成長值到 20 就會孵出來。牠已經換成出戰的肌肌了。</p></div>
+      <h2>得到一顆${esc(SPECIES[p.species].name)}的蛋！</h2><p class="small mute">${RARITY[SPECIES[p.species].rare]}品種。餵牠吃東西，成長值到 20 就會孵出來。牠已經換成出戰的麻吉了。</p></div>
       <button class="btn" data-act="mclose">好期待</button>`);
   },
   'pet-active': el => petDo('active', { pet: el.dataset.id }, () => { localPets().active = el.dataset.id; }),
   'pet-rename': () => {
     const p = activePet(petsNow());
-    const name = prompt('幫肌肌取個名字（最多 12 個字）', p.name);
+    const name = prompt('幫麻吉取個名字（最多 12 個字）', p.name);
     if (name == null) return;
     const n = name.trim().slice(0, 12);
     if (!n) return toast('名字不能空白');
@@ -1791,9 +1791,9 @@ Object.assign(actions, {
   lgtab: el => { leagueTab = el.dataset.t; render(); },
   'share-code': async el => {
     const url = `${location.origin}/?add=${el.dataset.code}`;
-    const text = `我在用「肌肌健身」，一起來被肌肌情勒運動吧 💪 加我好友：${el.dataset.code}`;
+    const text = `我在用「麻吉健身」，一起來被麻吉情勒運動吧 💪 加我好友：${el.dataset.code}`;
     try {
-      if (navigator.share) await navigator.share({ title: '肌肌健身', text, url });
+      if (navigator.share) await navigator.share({ title: '麻吉健身', text, url });
       else { await navigator.clipboard.writeText(`${text} ${url}`); toast('邀請連結已複製 📋'); }
     } catch { /* 使用者取消 */ }
   },
@@ -1806,7 +1806,7 @@ Object.assign(actions, {
     try {
       const r = await api('/friends/poke', { method: 'POST', body: { id: el.dataset.id, kind, today: dstr() } });
       questsCache = null; beep(kind === 'nudge' ? 330 : 990, 120); buzz(50);
-      toast(kind === 'nudge' ? '戳下去了 👉 他會收到肌肌的情勒' : '加油送出 👏');
+      toast(kind === 'nudge' ? '戳下去了 👉 他會收到麻吉的情勒' : '加油送出 👏');
       loadFriends(); celebrate(r.badges);
     } catch (e) { toast(e.message); }
   },
@@ -1873,7 +1873,7 @@ async function reminderTick() {
   if (S.account && S.pushEndpoint) return; // 伺服器會推播
   if ('Notification' in window && Notification.permission === 'granted') {
     const reg = await navigator.serviceWorker?.ready;
-    reg?.showNotification('肌肌在等你 🥺', { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'ilf-daily', renotify: true });
+    reg?.showNotification('麻吉在等你 🥺', { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'ilf-daily', renotify: true });
   }
 }
 function downloadICS() {
@@ -1882,11 +1882,11 @@ function downloadICS() {
   const line = fill(pick(LINES.evening0)).replace(/[,;\\]/g, ' ');
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ilovefitness//JiJi//ZH', 'BEGIN:VEVENT',
     `UID:ilf-daily-${Date.now()}@ilovefitness`, `DTSTAMP:${d}T000000`, `DTSTART:${d}T${hh}${mm}00`, `DURATION:PT15M`,
-    'RRULE:FREQ=DAILY', 'SUMMARY:💪 肌肌在等你運動', `DESCRIPTION:${line} ${location.href.split('#')[0]}`,
-    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:肌肌在等你運動', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    'RRULE:FREQ=DAILY', 'SUMMARY:💪 麻吉在等你運動', `DESCRIPTION:${line} ${location.href.split('#')[0]}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:麻吉在等你運動', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
-  a.download = 'jiji-reminder.ics'; a.click();
+  a.download = 'machi-reminder.ics'; a.click();
   toast('打開下載的檔案，加入行事曆就完成了');
 }
 
@@ -1894,7 +1894,7 @@ function downloadICS() {
 const baseTitle = document.title;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
-    if (W) document.title = '😢 你要丟下肌肌嗎？';
+    if (W) document.title = '😢 你要丟下麻吉嗎？';
     else if (S.profile && !doneToday()) document.title = '🥺 今天還沒運動喔';
   } else {
     document.title = baseTitle;
@@ -1913,7 +1913,7 @@ function installBanner() {
   if (standalone || localStorage.getItem('ilf-hide-install')) return '';
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   if (!deferredInstall && !ios) return '';
-  return `<div class="card"><div class="row"><div style="font-size:34px">📲</div><div class="grow"><b>把肌肌放到主畫面</b>
+  return `<div class="card"><div class="row"><div style="font-size:34px">📲</div><div class="grow"><b>把麻吉放到主畫面</b>
     <div class="small mute">${ios ? 'Safari 點「分享」→「加入主畫面」' : '像 App 一樣開啟，提醒也比較準'}</div></div>
     ${deferredInstall ? '<button class="btn small" data-act="install">安裝</button>' : ''}</div></div>`;
 }
@@ -1937,7 +1937,7 @@ setTimeout(reminderTick, 3000);
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(() => { if (S.settings.notify) registerPeriodic(); }).catch(() => {});
 }
-// 開 App 時肌肌先說一句
+// 開 App 時麻吉先說一句
 if (S.profile && view === 'home') {
   const once = () => { const m = currentMood(); sayMood(m.key, m.text, m.vars); removeEventListener('pointerdown', once); };
   addEventListener('pointerdown', once, { once: true });
