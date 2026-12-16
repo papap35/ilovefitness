@@ -273,3 +273,13 @@ nav.tabs button i { position: relative; display: inline-block; }
 .steps li { margin: 7px 0; }
 code { overflow-wrap: anywhere; }
 details summary { cursor: pointer; margin-top: 10px; }
+
+/* ---------- 語音教練 ---------- */
+select { min-width: 0; text-overflow: ellipsis; }
+.personas { display: flex; flex-direction: column; gap: 8px; }
+.pcard { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 16px; cursor: pointer; }
+.pcard.on { border-color: var(--blue); background: #eef8ff; }
+.pcard input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.pcard .pi { font-size: 28px; flex: none; }
+.pcard .grow { display: flex; flex-direction: column; min-width: 0; }
+.pcard .btn.small { flex: none; }

@@ -2,6 +2,7 @@
 // 純前端、無建置步驟。訪客資料存在 localStorage；登入後以 Cloudflare 上的伺服器為準。
 import { api, config, renderGoogleButton } from './api.js';
 import { evaluate, progress, badgeInfo, BADGES, TIER_NAMES } from './badges.js';
+import { LANGS, PERSONAS, coachLine, exName, unitOf, langOf, pickVoice, voicesFor, voiceQuality } from './coach.js';
 
 /* ================= 工具 ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -27,7 +28,8 @@ const DEFAULTS = {
   outbox: [],              // 離線時還沒送出的訓練
   unread: 0, pendingFriends: 0,
   badges: [],              // 訪客模式解鎖的徽章 key
-  settings: { voice: true, countVoice: true, rate: 1.05, sens: 1, vibrate: true, notify: false },
+  records: {},             // 每個動作一組的最佳紀錄 {squat: {best, last}}
+  settings: { voice: true, countVoice: true, rate: 1.05, sens: 1, vibrate: true, notify: false, voiceLocale: 'zh-TW', voiceURI: '', persona: 'cute' },
 };
 let S = load();
 let event = null;         // 開 App 時發生的事：{type:'broken'|'frozen', ...}
@@ -132,18 +134,24 @@ function fill(t, extra = {}) {
   return t.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 }
 let moodCache = null;
+/** 開 App 時講的話：中文直接念對話框；其他語言念對應的翻譯 */
+function sayMood(key, zhText, vars = {}) {
+  if (vLang() === 'zh') return Voice.say(zhText);
+  coach('mood_' + key, { streak: S.streak, ...vars });
+}
 function currentMood() {
   if (moodCache && moodCache.at === dstr() + new Date().getHours() + (doneToday() ? 'd' : '')) return moodCache;
   const h = new Date().getHours();
   let m;
-  if (doneToday()) m = { mood: 'happy', cls: '', text: fill(pick(LINES.done)) };
-  else if (event?.type === 'broken') m = { mood: 'cry', cls: 'sad', text: fill(pick(LINES.broken), event) };
-  else if (event?.type === 'frozen') m = { mood: 'worried', cls: 'warn', text: fill(pick(LINES.frozen), event) };
-  else if (!S.lastDone) m = { mood: 'normal', cls: '', text: fill(pick(LINES.newbie)) };
-  else if (h < 12) m = { mood: 'normal', cls: '', text: fill(pick(LINES.morning)) };
-  else if (h < 18) m = { mood: 'worried', cls: 'warn', text: fill(pick(LINES.noon)) };
-  else if (h < 21) m = { mood: S.streak ? 'sad' : 'angry', cls: 'warn', text: fill(pick(S.streak ? LINES.evening : LINES.evening0)) };
-  else m = { mood: 'cry', cls: 'sad', text: fill(pick(LINES.night)) };
+  const mk = (key, mood, cls, vars) => ({ key, mood, cls, vars, text: fill(pick(LINES[key]), vars) });
+  if (doneToday()) m = mk('done', 'happy', '');
+  else if (event?.type === 'broken') m = mk('broken', 'cry', 'sad', event);
+  else if (event?.type === 'frozen') m = mk('frozen', 'worried', 'warn', event);
+  else if (!S.lastDone) m = mk('newbie', 'normal', '');
+  else if (h < 12) m = mk('morning', 'normal', '');
+  else if (h < 18) m = mk('noon', 'worried', 'warn');
+  else if (h < 21) m = mk(S.streak ? 'evening' : 'evening0', S.streak ? 'sad' : 'angry', 'warn');
+  else m = mk('night', 'cry', 'sad');
   m.at = dstr() + h + (doneToday() ? 'd' : '');
   return (moodCache = m);
 }
@@ -204,22 +212,28 @@ const moodAnim = { happy: 'bounce', normal: 'bounce', worried: 'shake', sad: 'dr
 /* ================= 語音 / 音效 / 震動 ================= */
 const Voice = {
   v: null,
+  voices: [],
   init() {
     if (!('speechSynthesis' in window)) return;
-    const choose = () => {
-      const vs = speechSynthesis.getVoices();
-      this.v = vs.find(v => /zh[-_]TW/i.test(v.lang)) || vs.find(v => /zh[-_](HK|Hant)/i.test(v.lang)) || vs.find(v => /^zh/i.test(v.lang)) || null;
+    const load = () => {
+      this.voices = speechSynthesis.getVoices();
+      this.choose();
+      if (view === 'me' && !['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) render();
     };
-    choose();
-    speechSynthesis.addEventListener?.('voiceschanged', choose);
+    load();
+    speechSynthesis.addEventListener?.('voiceschanged', load);
   },
-  say(text, flush = false) {
-    if (!S.settings.voice || !('speechSynthesis' in window)) return;
+  choose() { this.v = pickVoice(this.voices, S.settings.voiceLocale, S.settings.voiceURI); },
+  /** excite：0 平常、1 興奮（最後幾下、破紀錄），-1 低落（放棄） */
+  say(text, flush = false, excite = 0) {
+    if (!text || !S.settings.voice || !('speechSynthesis' in window)) return;
     if (flush) speechSynthesis.cancel();
+    const p = PERSONAS[S.settings.persona] || PERSONAS.cute;
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = this.v?.lang || 'zh-TW';
+    u.lang = this.v?.lang || S.settings.voiceLocale || 'zh-TW';
     if (this.v) u.voice = this.v;
-    u.rate = S.settings.rate; u.pitch = 1.15;
+    u.rate = clamp(S.settings.rate * p.rate * (1 + excite * 0.08), 0.5, 2);
+    u.pitch = clamp(p.pitch + excite * 0.15, 0.5, 2);
     speechSynthesis.speak(u);
   },
   unlock() { // iOS 需要在使用者手勢裡先講一次
@@ -227,6 +241,15 @@ const Voice = {
     const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u);
   },
 };
+const vLang = () => langOf(S.settings.voiceLocale);
+/** 用目前的語言和教練個性講一句；回傳講的內容 */
+function coach(event, vars = {}, flush = false, excite = 0) {
+  const text = coachLine(vLang(), S.settings.persona || 'cute', event, { name: S.profile?.name || '', ...vars });
+  Voice.say(text, flush, excite);
+  return text;
+}
+const exVars = (id, target) => ({ ex: exName(vLang(), id), target, unit: unitOf(vLang(), EX[id].mode === 'timer' ? 'sec' : 'rep') });
+
 let actx = null;
 function beep(freq = 880, ms = 90, vol = 0.25, type = 'sine') {
   try {
@@ -502,15 +525,13 @@ function vSettings() {
     <p class="small mute">也可以加一個<b>行事曆每日提醒</b>當備案：</p>
     <button class="btn ghost" data-act="ics">📅 加到行事曆（每天提醒）</button>
   </div>
+  ${voiceCard()}
   <div class="card">
-    <h2>語音與感測</h2>
-    <div class="switch">語音教練<input type="checkbox" data-set="voice" ${st.voice ? 'checked' : ''}></div>
-    <div class="switch">每下都報數<input type="checkbox" data-set="countVoice" ${st.countVoice ? 'checked' : ''}></div>
+    <h2>動作感測</h2>
     <div class="switch">震動回饋<input type="checkbox" data-set="vibrate" ${st.vibrate ? 'checked' : ''}></div>
-    <label class="f">語速 <span class="mute">${st.rate.toFixed(2)}</span></label><input type="range" min="0.7" max="1.5" step="0.05" value="${st.rate}" data-set="rate">
     <label class="f">偵測靈敏度 <span class="mute">${st.sens.toFixed(1)}</span></label><input type="range" min="0.5" max="2" step="0.1" value="${st.sens}" data-set="sens">
     <p class="small mute">沒做卻一直算 → 調低；做了卻沒算 → 調高。</p>
-    <div class="row"><button class="btn ghost" data-act="test-voice">🔊 試聽</button><button class="btn ghost" data-act="test-sensor">📱 測試感測器</button></div>
+    <button class="btn ghost" data-act="test-sensor">📱 測試感測器</button>
   </div>
   <div class="card">
     <h2>安裝成 App</h2>
@@ -524,6 +545,38 @@ function vSettings() {
   <p class="center small mute">肌肌健身 v2・${S.account ? '資料已同步到雲端' : '訪客模式：資料只存在這支手機'}</p>`;
 }
 
+/* ---------- 語音教練設定 ---------- */
+function voiceCard() {
+  const st = S.settings, lang = vLang();
+  const list = voicesFor(Voice.voices, st.voiceLocale);
+  const tag = v => (voiceQuality(v) === 2 ? '（高品質）' : '');
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), android = /android/i.test(navigator.userAgent);
+  const tip = ios ? 'iPhone：設定 → 輔助使用 → 語音內容 → 聲音，可以下載更多語言，選「增強版」或「高品質」比較不像機器人。'
+    : android ? 'Android：設定 → 系統 → 語言 → 文字轉語音輸出 → Google 語音服務，可以下載更多語言的聲音。'
+      : '電腦：Edge 瀏覽器內建微軟的自然語音（需要連網），Chrome 有 Google 語音。';
+  return `<div class="card" id="voicecard">
+    <h2>🎙️ 語音教練</h2>
+    <div class="switch">語音教練<input type="checkbox" data-set="voice" ${st.voice ? 'checked' : ''}></div>
+    <div class="switch">每下都報數<input type="checkbox" data-set="countVoice" ${st.countVoice ? 'checked' : ''}></div>
+    <label class="f">教練個性</label>
+    <div class="personas">${Object.entries(PERSONAS).map(([k, p]) => `<label class="pcard ${st.persona === k ? 'on' : ''}">
+      <input type="radio" name="persona" value="${k}" data-voice="persona" ${st.persona === k ? 'checked' : ''}>
+      <span class="pi">${p.ico}</span><span class="grow"><b>${p.name}</b><span class="small mute">${p.desc}</span></span>
+      <button type="button" class="btn small ghost" data-act="test-voice" data-persona="${k}" aria-label="試聽${p.name}">▶</button></label>`).join('')}</div>
+    <div class="row">
+      <div class="grow"><label class="f">語言</label><select data-voice="lang">${Object.entries(LANGS).map(([k, l]) => `<option value="${k}" ${k === lang ? 'selected' : ''}>${l.label}</option>`).join('')}</select></div>
+      <div class="grow"><label class="f">腔調</label><select data-voice="locale">${LANGS[lang].locales.map(([c, n]) => `<option value="${c}" ${c === st.voiceLocale ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    </div>
+    <label class="f">聲音</label>
+    <select data-voice="uri"><option value="">自動挑最好的${list[0] ? `（${esc(list[0].name)}）` : ''}</option>
+      ${list.map(v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === st.voiceURI ? 'selected' : ''}>${esc(v.name)}${tag(v)}</option>`).join('')}</select>
+    ${'speechSynthesis' in window ? '' : '<p class="small warnc">這個瀏覽器不支援語音。</p>'}
+    ${Voice.voices.length && !list.length ? `<p class="small warnc">這台裝置沒有「${esc(LANGS[lang].locales.find(([c]) => c === st.voiceLocale)?.[1] || st.voiceLocale)}」腔調的聲音，會用系統預設發音。</p>` : ''}
+    <p class="small mute">${tip}${lang === 'zh' ? '' : ' 介面還是中文，只有語音換語言。'}</p>
+    <label class="f">語速 <span class="mute">${st.rate.toFixed(2)}</span></label><input type="range" min="0.7" max="1.5" step="0.05" value="${st.rate}" data-set="rate">
+    <button class="btn ghost" data-act="test-voice">🔊 試聽</button>
+  </div>`;
+}
 /* ---------- 完成 ---------- */
 let lastResult = null;
 function vFinish() {
@@ -576,7 +629,11 @@ function beginStep() {
   W.t = pocket ? 7 : 4;
   W.locked = false;
   renderWorkout();
-  Voice.say(`第${W.i + 1}組。${e.name}，${s.target}${e.unit || '下'}。${s.set === 1 ? e.how + '。' : ''}${pocket ? '準備好就放進去' : ''}`, true);
+  const intro = W.i === 0 ? coachLine(vLang(), S.settings.persona, 'intro', { name: S.profile?.name || '' }) : '';
+  const stepLine = coachLine(vLang(), S.settings.persona, 'step', { n: W.i + 1, ...exVars(s.id, s.target) });
+  const how = s.set === 1 && vLang() === 'zh' ? e.how + '。' : '';
+  Voice.say([intro, stepLine + how, pocket ? coachLine(vLang(), S.settings.persona, 'pocket') : ''].filter(Boolean).join(' '), true);
+  W.pbSaid = false;
   W.timer = setInterval(() => {
     W.t--;
     if (W.t <= 3 && W.t > 0) { beep(660, 120); Voice.say(String(W.t), true); }
@@ -589,13 +646,13 @@ function startActive() {
   const s = step(), e = ex(), mode = effectiveMode();
   W.phase = 'active'; W.count = 0; W.lastRepAt = W.lastNag = W.activeAt = Date.now();
   beep(1046, 250, 0.3, 'triangle'); buzz(200);
-  Voice.say('開始！', true);
+  coach('go', {}, true, 1);
   if (mode === 'timer') {
     W.t = s.target;
     W.timer = setInterval(() => {
       W.t--; W.count = s.target - W.t;
-      if (W.t > 0 && W.t % 10 === 0) Voice.say(`還有${W.t}秒`);
-      if (W.t === Math.floor(s.target / 2) && s.target >= 20) Voice.say('一半了，撐住！');
+      if (W.t === Math.floor(s.target / 2) && s.target >= 20) coach('plankHalf', {}, true, 0.5);
+      else if (W.t > 0 && W.t % 10 === 0) coach('plankLeft', { sec: W.t }, false, W.t <= 10 ? 1 : 0);
       if (W.t <= 3 && W.t > 0) beep(660, 100);
       if (W.t <= 0) return completeSet();
       if (W.det && !W.det.gotData && Date.now() - W.activeAt > 3000) { W.det.stop(); W.det = null; }
@@ -605,7 +662,7 @@ function startActive() {
     W.timer = setInterval(idleCheck, 1000);
   }
   if (W.motionOk && ['motion', 'tilt', 'timer'].includes(e.mode)) {
-    W.det = new RepDetector(e, () => addRep(), lv => { W.level = lv; patchMeter(); }, () => Voice.say(pick(['穩住！不要晃', '屁股放下來', '核心收緊！'])));
+    W.det = new RepDetector(e, () => addRep(), lv => { W.level = lv; patchMeter(); }, () => coach('wobble'));
     W.det.start();
   }
   if (['motion', 'tilt'].includes(mode)) W.locked = true;
@@ -620,7 +677,7 @@ function idleCheck() {
     toast('沒收到感測器資料，改用手動點擊計數', 3000);
     renderWorkout();
   }
-  if (now - W.lastRepAt > 12000 && now - W.lastNag > 12000) { W.lastNag = now; Voice.say(pick(LINES.idle)); }
+  if (now - W.lastRepAt > 12000 && now - W.lastNag > 12000) { W.lastNag = now; coach('idle'); }
 }
 function addRep(n = 1) {
   if (!W || W.phase !== 'active' || ex().mode === 'timer') return;
@@ -631,26 +688,42 @@ function addRep(n = 1) {
   beep(880 + W.count * 10, 80); buzz(40);
   const left = s.target - W.count;
   if (left === 0) return completeSet();
-  if (left === 3 && s.target > 6) Voice.say(`${W.count}，最後三下！`, true);
-  else if (W.count === Math.ceil(s.target / 2) && s.target >= 10) Voice.say(`${W.count}，一半了！`, true);
-  else if (S.settings.countVoice) Voice.say(String(W.count), true);
+  const best = S.records?.[s.id]?.best || 0;
+  // 越接近終點，報數的音調越高
+  const heat = clamp(W.count / s.target, 0, 1) * 0.6;
+  if (!W.pbSaid && best >= 5 && W.count === best + 1) { W.pbSaid = true; coach('pbMid', { count: W.count }, true, 1); confetti(12); }
+  else if (left === 3 && s.target > 6) coach('last3', { count: W.count }, true, 1);
+  else if (W.count === Math.ceil(s.target / 2) && s.target >= 10) coach('half', { count: W.count }, true, 0.5);
+  else if (S.settings.countVoice) Voice.say(String(W.count), true, heat);
   patch(true);
 }
 function completeSet() {
   stopTimers();
   const s = step();
-  W.reps[s.id] = (W.reps[s.id] || 0) + (ex().mode === 'timer' ? s.target : W.count);
+  const done = ex().mode === 'timer' ? s.target : W.count;
+  W.reps[s.id] = (W.reps[s.id] || 0) + done;
   W.locked = false;
+  // 個人紀錄：一組做最多的次數（棒式是秒數）
+  const rec = (S.records ||= {})[s.id] || { best: 0, last: 0 };
+  const more = done - rec.best;
+  const record = rec.best > 0 && more > 0;
+  S.records[s.id] = { best: Math.max(rec.best, done), last: done };
+  save();
   buzz([100, 60, 100]); fanfare();
   W.i++;
-  if (W.i >= W.steps.length) return finishWorkout();
+  if (W.i >= W.steps.length) {
+    if (record) W.lastRecord = coachLine(vLang(), S.settings.persona, 'record', { count: done, more, ...exVars(s.id, done) });
+    return finishWorkout();
+  }
   const rest = DIFF[S.profile?.difficulty || 1].rest;
   W.phase = 'rest'; W.t = rest;
-  Voice.say(pick(['漂亮！', '太強了！', '做得好！', '肌肌以你為榮！']) + `這組完成，休息${rest}秒。`, true);
+  if (record) { toast(`🏆 新紀錄！${EX[s.id].name}一組 ${done}${EX[s.id].unit || ' 下'}（+${more}）`, 3000); confetti(16); }
+  Voice.say([record ? coachLine(vLang(), S.settings.persona, 'record', { count: done, more, ...exVars(s.id, done) }) : coachLine(vLang(), S.settings.persona, 'setDone'),
+    coachLine(vLang(), S.settings.persona, 'rest', { rest })].join(' '), true, record ? 1 : 0.3);
   renderWorkout();
   W.timer = setInterval(() => {
     W.t--;
-    if (W.t === 10) Voice.say(`還有十秒。下一個，${ex().name}`);
+    if (W.t === 10) coach('restTen', { next: exName(vLang(), step().id) });
     if (W.t <= 3 && W.t > 0) beep(660, 100);
     if (W.t <= 0) return beginStep();
     patch();
@@ -660,6 +733,7 @@ function stopTimers() { clearInterval(W?.timer); W?.det?.stop(); if (W) W.det = 
 
 function finishWorkout(partial = false) {
   stopTimers();
+  const lastRecordLine = W.lastRecord || '';
   keepAwake(false);
   const today = dstr();
   const reps = Object.values(W.reps).reduce((a, b) => a + b, 0);
@@ -707,10 +781,12 @@ function finishWorkout(partial = false) {
     if (!r) return;
     Object.assign(lastResult, { xp: r.result.xp, gems: r.result.gems, bonus: r.result.bonus || lastResult.bonus, boosted: r.result.boosted, friendStreaks: r.result.friendStreaks, badges: r.badges || [] });
     if (view === 'finish') render(); else celebrate(r.badges);
-    if (r.badges?.length) setTimeout(() => { fanfare(); Voice.say(`還解鎖了新徽章：${r.badges[0].name}！`); }, 3500);
+    if (r.badges?.length) setTimeout(() => { fanfare(); coach('badge', { badge: r.badges[0].name }); }, 3500);
   });
   confetti();
-  Voice.say(`全部完成！${streakUp ? `連勝${S.streak}天！` : ''}你今天超棒，肌肌以你為榮！${newBadges.length ? `還解鎖了新徽章：${newBadges[0].name}！` : ''}`, true);
+  const P = S.settings.persona, Lg = vLang();
+  Voice.say([lastRecordLine, coachLine(Lg, P, 'finish'), streakUp ? coachLine(Lg, P, 'streak', { streak: S.streak }) : '',
+    newBadges.length ? coachLine(Lg, P, 'badge', { badge: newBadges[0].name }) : ''].filter(Boolean).join(' '), true, 1);
 }
 
 function quitWorkout() {
@@ -720,7 +796,7 @@ function quitWorkout() {
     <p class="center mute small">現在離開，今天的連勝不會算。</p>
     <button class="btn" data-act="mclose">好啦我繼續</button>
     <div class="center"><button class="link" data-act="quit-confirm" style="color:#ff4b4b">我就是要放棄</button></div>`);
-  Voice.say(pick(['你要走了嗎……', '不要走……', '就差一點了耶']), true);
+  coach('quit', {}, true, -1);
   W.pausedPhase = pausedPhase;
 }
 
@@ -850,7 +926,12 @@ const actions = {
     render();
   },
   ics: () => downloadICS(),
-  'test-voice': () => { Voice.unlock(); Voice.say(`嗨${S.profile?.name || ''}，我是肌肌。一，二，三，最後三下！`, true); },
+  'test-voice': el => {
+    Voice.unlock();
+    if (el.dataset.persona) { S.settings.persona = el.dataset.persona; save(); render(); }
+    const P = S.settings.persona, Lg = vLang();
+    Voice.say([coachLine(Lg, P, 'intro', { name: S.profile?.name || '' }), '1', '2', coachLine(Lg, P, 'last3', { count: 3 })].join(' '), true, 0.5);
+  },
   'test-sensor': async () => {
     const ok = await askMotionPermission();
     if (!ok) { toast('沒有動作感測器權限'); return; }
@@ -886,7 +967,7 @@ app.addEventListener('submit', e => {
     S.profile = { name: f.name.trim(), height: +f.height || null, weight: +f.weight || null, goal: +f.goal || null, difficulty: +f.difficulty || 1, reminder: f.reminder || '20:00' };
     if (S.profile.weight) S.weights.push({ date: dstr(), kg: S.profile.weight });
     save(); view = 'home'; render();
-    Voice.unlock(); Voice.say(`${S.profile.name}，從今天開始，我會每天盯著你。不要讓我失望喔。`);
+    Voice.unlock(); coach('welcome');
   } else if (e.target.id === 'prof') {
     Object.assign(S.profile, { name: f.name.trim() || S.profile.name, height: +f.height || S.profile.height, goal: +f.goal || S.profile.goal, difficulty: +f.difficulty || S.profile.difficulty, reminder: f.reminder || S.profile.reminder });
     moodCache = null; save(); toast('已儲存 ✅');
@@ -906,6 +987,17 @@ app.addEventListener('change', async e => {
   if (pk) {
     try { const r = await api('/push/prefs', { method: 'POST', body: { [pk]: e.target.checked } }); applyUser(r.user); toast('已更新 ✅'); }
     catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
+    return;
+  }
+  const vk = e.target.dataset.voice;
+  if (vk) {
+    const st = S.settings, v = e.target.value;
+    if (vk === 'persona') st.persona = v;
+    else if (vk === 'lang') { st.voiceLocale = LANGS[v].locales[0][0]; st.voiceURI = ''; }
+    else if (vk === 'locale') { st.voiceLocale = v; st.voiceURI = ''; }
+    else if (vk === 'uri') st.voiceURI = v;
+    Voice.choose(); save(); render();
+    Voice.unlock(); actions['test-voice']({ dataset: {} });
     return;
   }
   const k = e.target.dataset.set; if (!k) return;
@@ -1092,7 +1184,7 @@ async function showInbox() {
         <div class="grow">${esc(m.body)}<div class="small mute">${ago(m.created_at)}</div></div></div>`).join('') : '<p class="center mute">還沒有訊息</p>'}</div>
       <button class="btn" data-act="mclose">${nudged && !doneToday() ? '好啦我去運動' : '知道了'}</button>`);
     const n = unread.find(m => m.kind === 'nudge');
-    if (n) Voice.say(n.body);
+    if (n && vLang() === 'zh') Voice.say(n.body);
     if (unread.length) { await api('/inbox/read', { method: 'POST' }); S.unread = 0; save(); $('.bell .dot')?.remove(); }
   } catch (e) { toast(e.message); }
 }
@@ -1314,7 +1406,8 @@ function celebrate(list) {
     <div class="newb">${list.map(badgeChip).join('')}</div>
     <p class="center small mute">共獲得 💎 ${list.reduce((a, x) => a + x.gems, 0)}</p>
     <button class="btn" data-act="mclose">太讚了 💪</button>`);
-  Voice.say(`恭喜！解鎖${list.length > 1 ? `${list.length}個` : ''}新徽章：${b.name}，${b.tierName}牌！`);
+  if (vLang() === 'zh') Voice.say(`恭喜！解鎖${list.length > 1 ? `${list.length}個` : ''}新徽章：${b.name}，${b.tierName}牌！`, false, 1);
+  else coach('badge', { badge: b.name }, false, 1);
   if (view !== 'workout') { const top = $('.topbar .gem'); if (top) top.textContent = `💎 ${S.gems}`; }
 }
 
@@ -1437,7 +1530,7 @@ Object.assign(actions, {
       const r = await api('/checkin', { method: 'POST', body: { today: dstr() } });
       applyUser(r.user); questsCache = null; fanfare(); buzz([60, 40, 60]);
       toast(`簽到第 ${r.day} 天！+💎 ${r.gems}${r.freeze ? ' 和 🧊 連勝凍結' : ''}`);
-      Voice.say(r.day === 7 ? '連續簽到七天！你太棒了！' : `簽到成功，第${r.day}天`);
+      coach(r.day === 7 ? 'checkin7' : 'checkin', { day: r.day }, false, 0.5);
       render(); celebrate(r.badges);
     } catch (e) { toast(e.message); }
   },
@@ -1446,7 +1539,7 @@ Object.assign(actions, {
       const r = await api('/quests/claim', { method: 'POST', body: { today: dstr(), id: el.dataset.id } });
       applyUser(r.user); questsCache = { date: dstr(), quests: r.quests, chest: r.chest };
       fanfare(); toast(`+💎 ${r.gems}`);
-      if (el.dataset.id === 'chest') { confetti(30); Voice.say('開寶箱！今天的任務全部完成！'); }
+      if (el.dataset.id === 'chest') { confetti(30); coach('chest', {}, false, 1); }
       render(); celebrate(r.badges);
     } catch (e) { toast(e.message); }
   },
@@ -1538,7 +1631,7 @@ async function reminderTick() {
   if (now.getHours() * 60 + now.getMinutes() < hh * 60 + mm) return;
   S.notifiedOn = dstr(); save();
   const body = fill(pick(S.streak ? LINES.evening : LINES.evening0));
-  if (document.visibilityState === 'visible') { Voice.say(body); toast(body, 4000); return; }
+  if (document.visibilityState === 'visible') { sayMood(S.streak ? 'evening' : 'evening0', body); toast(body, 4000); return; }
   if (S.account && S.pushEndpoint) return; // 伺服器會推播
   if ('Notification' in window && Notification.permission === 'granted') {
     const reg = await navigator.serviceWorker?.ready;
@@ -1608,6 +1701,6 @@ if ('serviceWorker' in navigator) {
 }
 // 開 App 時肌肌先說一句
 if (S.profile && view === 'home') {
-  const once = () => { Voice.say(currentMood().text); removeEventListener('pointerdown', once); };
+  const once = () => { const m = currentMood(); sayMood(m.key, m.text, m.vars); removeEventListener('pointerdown', once); };
   addEventListener('pointerdown', once, { once: true });
 }

@@ -1,6 +1,6 @@
 // 每個畫面在桌機、平板、手機（到 320px）都不能跑版
 import { test, expect } from '@playwright/test';
-import { guestState, prepare, devLogin, apiCall, expectNoLayoutBreak } from './helpers.js';
+import { guestState, prepare, devLogin, apiCall, expectNoLayoutBreak, spoken } from './helpers.js';
 
 const tab = (page, v) => page.locator(`nav.tabs [data-v="${v}"]`).click();
 // 解鎖徽章會跳慶祝視窗，有的話先拍照檢查再關掉
@@ -89,6 +89,43 @@ test.describe('訪客模式', () => {
     await expect(page.locator('.finish .newb')).toContainText('勤勞的肌肉');
     await expectNoLayoutBreak(page, '11-finish');
     expect(shots.has('active')).toBeTruthy();
+    // 語音教練：預設撒嬌肌肌、台灣中文；每句都要填好變數
+    const said = await spoken(page);
+    expect(said.length).toBeGreaterThan(8);
+    for (const x of said) { expect(x.text).not.toMatch(/[{}]|undefined|NaN/); expect(x.lang).toBe('zh-TW'); }
+    expect(said.some(x => x.text.includes('第1組'))).toBeTruthy();
+  });
+});
+
+test.describe('語音教練', () => {
+  test('換成英文＋熱血教練，訓練時用英文講', async ({ page }) => {
+    await prepare(page, guestState());
+    await page.goto('/');
+    await tab(page, 'me');
+    const card = page.locator('#voicecard');
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.locator('.pcard')).toHaveCount(4);
+    await expectNoLayoutBreak(page, '12-voice-settings');
+
+    await card.locator('.pcard', { hasText: '熱血教練' }).locator('input').check({ force: true });
+    await expect(page.locator('#voicecard .pcard.on')).toContainText('熱血教練');
+    await page.locator('#voicecard select[data-voice=lang]').selectOption('en');
+    await expect(page.locator('#voicecard select[data-voice=locale] option')).toHaveCount(5);
+    await page.locator('#voicecard select[data-voice=locale]').selectOption('en-GB');
+    await expectNoLayoutBreak(page, '13-voice-settings-en');
+    let said = await spoken(page);
+    expect(said.at(-1).lang).toBe('en-GB'); // 換設定會試聽
+
+    const before = said.length;
+    await tab(page, 'home');
+    await page.locator('[data-act=start]').click();
+    await expect(page.locator('[data-act=go-now]')).toBeVisible();
+    await page.locator('[data-act=go-now]').click();
+    said = (await spoken(page)).slice(before);
+    const lines = said.map(x => x.text).join(' | ');
+    expect(lines).toMatch(/Set 1\./);
+    expect(said.every(x => x.lang === 'en-GB')).toBeTruthy();
+    expect(lines).not.toMatch(/[\u4e00-\u9fff]/); // 英文語音不能夾中文
   });
 });
 

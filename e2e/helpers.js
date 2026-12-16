@@ -16,7 +16,7 @@ export function guestState(over = {}) {
     profile: { name: '超級無敵想變瘦的小胖胖', height: 172, weight: 92, goal: 75, difficulty: 2, reminder: '20:00' },
     xp: 1350, gems: 12345, freezes: 1, streak: 9, bestStreak: 9, lastDone: addDays(t, -1), lostStreak: 0,
     history, weights, badges: [],
-    settings: { voice: false, countVoice: false, rate: 1.05, sens: 1, vibrate: false, notify: false },
+    settings: { voice: true, countVoice: false, rate: 1.05, sens: 1, vibrate: false, notify: false },
     ...over,
   };
 }
@@ -27,8 +27,9 @@ export async function prepare(page, state) {
   await page.addInitScript(s => {
     if (s && !localStorage.getItem('ilf-state-v1')) localStorage.setItem('ilf-state-v1', JSON.stringify(s));
     localStorage.setItem('ilf-hide-push', '1');
-    // 語音在無頭瀏覽器沒用，關掉免得卡住
-    if (window.speechSynthesis) window.speechSynthesis.speak = () => {};
+    // 不真的出聲，只記下要講的話給測試檢查
+    window.__said = [];
+    if (window.speechSynthesis) window.speechSynthesis.speak = u => { if (u.text.trim()) window.__said.push({ text: u.text, lang: u.lang, pitch: u.pitch, rate: u.rate }); };
   }, state ?? null);
 }
 
@@ -45,6 +46,7 @@ export async function apiCall(request, method, path, data) {
   return j;
 }
 export { today };
+export const spoken = page => page.evaluate(() => window.__said);
 
 /**
  * 跑版檢查：
