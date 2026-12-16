@@ -459,6 +459,10 @@ route('POST', '/api/inbox/read', async ({ env, uid }) => {
 });
 
 /* ---------------- 進入點 ---------------- */
+async function limited(limiter, key) {
+  if (!limiter) return false;
+  try { return !(await limiter.limit({ key })).success; } catch { return false; }
+}
 async function handleApi(req, env) {
   const url = new URL(req.url);
   const r = routes.find(x => x.method === req.method && x.re.test(url.pathname));
@@ -474,11 +478,14 @@ async function handleApi(req, env) {
   r.keys.forEach((k, i) => (params[k] = decodeURIComponent(m[i + 1])));
   let body = {};
   if (req.method !== 'GET') { try { body = await req.json(); } catch { body = {}; } }
+  const ip = req.headers.get('cf-connecting-ip') || 'local';
+  if (url.pathname.startsWith('/api/auth/') && await limited(env.AUTH_LIMITER, ip)) throw new HttpError(429, '登入太頻繁了，等一分鐘再試');
   let uid = null;
   if (r.auth) {
     uid = await getUserId(env.DB, req);
     if (!uid) throw new HttpError(401, '請先登入');
   }
+  if (req.method !== 'GET' && await limited(env.WRITE_LIMITER, uid || ip)) throw new HttpError(429, '動作太快了，休息一下再試 🐢');
   const out = await r.handler({ req, env, url, params, body, uid });
   return out instanceof Response ? out : json(out);
 }

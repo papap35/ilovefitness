@@ -13,13 +13,18 @@
     {
       "binding": "DB",
       "database_name": "ilovefitness",
-      // 執行 `npx wrangler d1 create ilovefitness` 後，把拿到的 database_id 貼在這裡
+      // 保持預設值即可：部署時 scripts/ensure-d1.mjs 會自動找到或建立資料庫並填入 ID
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
+  // Cloudflare Workers Rate Limiting（每個 Cloudflare 據點各自計算，period 只能是 10 或 60 秒）
+  "ratelimits": [
+    { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "WRITE_LIMITER", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
+  ],
   "vars": {
-    // Google Cloud Console → API 和服務 → 憑證 → OAuth 用戶端 ID（網頁應用程式）
+    // Google OAuth 用戶端 ID。正式環境由 GitHub Actions 用 repo 變數 GOOGLE_CLIENT_ID 覆蓋（wrangler deploy --var）
     "GOOGLE_CLIENT_ID": "",
     "APP_TZ_OFFSET_MIN": "480"
   },
