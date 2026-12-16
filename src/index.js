@@ -6,6 +6,7 @@ import {
   SHOP, CHEST_GEMS, MAX_FREEZES, TIERS, TIER_ICONS, CHECKIN_REWARDS,
 } from './game.js';
 import { addLeagueXp, settleDue, getLeague } from './league.js';
+import { ensureSchema } from './migrate.js';
 
 const EXERCISES = ['squat', 'jack', 'lunge', 'knee', 'situp', 'pushup', 'plank'];
 const PARTIAL = 2; // workouts.mini = 2 代表中途放棄
@@ -495,6 +496,7 @@ export default {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     try {
+      await ensureSchema(env.DB);
       return await handleApi(req, env);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
@@ -504,6 +506,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
+      await ensureSchema(env.DB);
       const n = await settleDue(env.DB, Date.now(), offset(env));
       await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()).run();
       console.log(`settled ${n} league groups`);

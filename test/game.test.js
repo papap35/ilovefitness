@@ -91,3 +91,11 @@ test('Google ID token 驗證', async () => {
   const t = await sign(good); const forged = t.split('.'); forged[1] = enc({ ...good, sub: 'hacker' });
   await assert.rejects(verifyGoogleIdToken(forged.join('.'), 'cid', opts), /簽章/);
 });
+
+import { splitSql } from '../src/util.js';
+import fs from 'node:fs';
+test('migration SQL 可以正確切成單一語句', () => {
+  const stmts = splitSql(fs.readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'));
+  assert.equal(stmts.filter(s => /^CREATE TABLE/.test(s)).length, 11);
+  assert.ok(stmts.every(s => !s.includes('--')));
+});

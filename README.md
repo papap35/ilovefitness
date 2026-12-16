@@ -37,59 +37,50 @@ src/game.js        遊戲規則（連勝、獎勵、簽到、任務、商店、�
 src/league.js      聯賽分組與每週結算
 migrations/        D1 資料表
 test/              單元測試（npm test）與 API 冒煙測試（test/smoke.mjs）
-scripts/ensure-d1.mjs  部署前自動找到/建立 D1 資料庫
-.github/workflows/ci-deploy.yml  測試＋自動部署
+src/migrate.js     Worker 自動建立/更新資料表
+.github/workflows/ci.yml  每次 push / PR 跑測試與打包檢查
 ```
 
-## 部署到 Cloudflare（自動）
+## 分支流程（GitHub Flow）
 
-推到 GitHub 的**預設分支**就會自動：跑測試 → 找到或建立 D1 資料庫 → 套用 migrations → 部署 Worker → 健康檢查。
-PR 和其他分支只跑測試與打包檢查。也可以在 Actions 頁面手動執行「CI / Deploy」。
+```
+feature/xxx ──PR（CI 要綠）──▶ main ──Cloudflare 自動部署──▶ https://ilovefitness.papap35.workers.dev
+```
+- `main`：正式版，受保護（必須透過 PR、CI 通過才能合併、禁止強制推送與刪除）
+- 新功能／修 bug：從 `main` 開分支（`feature/…`、`fix/…`），推上去會自動跑 CI，Cloudflare 也會產生一個預覽版本
+- PR 合併進 `main` → Cloudflare Workers Builds 自動部署到正式站
 
-只需要設定一次：
+## 部署（Cloudflare Workers Builds）
 
-### 1. Cloudflare API Token
-1. 註冊／登入 [Cloudflare](https://dash.cloudflare.com/)，先點一次左側 **Workers & Pages**（新帳號要在這裡開通 `workers.dev` 子網域）
-2. [建立 API Token](https://dash.cloudflare.com/profile/api-tokens) → 使用範本 **Edit Cloudflare Workers**
-3. 在權限再加一行：**Account → D1 → Edit**
-4. 建立後複製 Token；Account ID 在 Workers & Pages 頁面右側
+部署由 Cloudflare 連動 GitHub 處理，不需要在 GitHub 放任何 Token。
 
-### 2. Google 登入的 Client ID
-1. [Google Cloud Console → 憑證](https://console.cloud.google.com/apis/credentials) →「建立憑證」→「OAuth 用戶端 ID」→ 類型「網頁應用程式」（第一次會要求先設定 OAuth 同意畫面，選「外部」即可）
-2. 「已授權的 JavaScript 來源」填 `https://ilovefitness.<你的子網域>.workers.dev`（第一次部署完 Actions 摘要會顯示網址；本機測試可再加 `http://localhost:8787`）
-3. 不需要填「重新導向 URI」，也不需要 Client secret
+### 第一次設定
+1. Cloudflare 後台 → **Workers & Pages** → `ilovefitness` → **Settings → Build**
+   - Git repository：`papap35/ilovefitness`
+   - **Branch control → Production branch：`main`**
+   - Build command：留空；Deploy command：`npx wrangler deploy`（預設值）
+2. 第一次部署時 wrangler 會**自動建立** D1 資料庫 `ilovefitness`；Worker 第一次收到請求時會**自動建立資料表**（`src/migrate.js`，紀錄和 `wrangler d1 migrations` 共用）
+3. 設定 Google 登入：
+   - [Google Cloud Console → 憑證](https://console.cloud.google.com/apis/credentials) →「OAuth 用戶端 ID」→「網頁應用程式」
+   - 「已授權的 JavaScript 來源」：`https://ilovefitness.papap35.workers.dev`（本機測試再加 `http://localhost:8787`）
+   - 回到 Cloudflare → `ilovefitness` → **Settings → Variables and Secrets** → 新增純文字變數 `GOOGLE_CLIENT_ID`
+   - `wrangler.jsonc` 有 `keep_vars: true`，之後部署不會把它清掉
+4. 打開 `https://ilovefitness.papap35.workers.dev/api/config`，看到 `googleClientId` 有值就完成了
 
-### 3. 填進 GitHub
-Repo → **Settings → Secrets and variables → Actions**：
-
-| 種類 | 名稱 | 值 |
-|---|---|---|
-| Secret | `CLOUDFLARE_API_TOKEN` | 步驟 1 的 Token |
-| Secret | `CLOUDFLARE_ACCOUNT_ID` | 帳號 ID（只有一個帳號時可省略） |
-| Variable | `GOOGLE_CLIENT_ID` | 步驟 2 的 Client ID |
-
-然後到 **Actions → CI / Deploy → Run workflow**（或推一個 commit）。部署摘要會顯示網址和 Google 登入是否設定成功。
+### 新增資料表欄位時
+在 `migrations/` 加新的 `000N_xxx.sql`，並在 `src/migrate.js` 的 `MIGRATIONS` 加一行。部署後第一個請求會自動套用。
 
 ### Cloudflare 上用到的東西（全部免費額度內）
-- **Workers**：API＋靜態檔（`public/`，含 `_headers` 安全標頭：CSP、Permissions-Policy 允許動作感測器）
-- **D1**（亞太區）：使用者、訓練、好友、聯賽、鑽石流水帳
+- **Workers + Static Assets**：API＋前端（`public/_headers` 設定 CSP、允許動作感測器等安全標頭）
+- **Workers Builds**：連動 GitHub 自動部署
+- **D1**：使用者、訓練、好友、聯賽、鑽石流水帳
 - **Cron Triggers**：每週一 00:00（台灣時間）結算聯賽、每小時清過期登入
 - **Rate Limiting**：登入每 IP 每分鐘 10 次、寫入每人每分鐘 60 次
-- **Observability**：Workers Logs，在 Cloudflare 後台看錯誤
-
-### 手動部署（不用 GitHub）
-```bash
-npm install
-npx wrangler login
-node scripts/ensure-d1.mjs     # 找到或建立 D1，填入 wrangler.jsonc
-npm run deploy                 # migrations + 部署
-```
-本機部署時把 Google Client ID 填進 `wrangler.jsonc` 的 `vars.GOOGLE_CLIENT_ID`。
+- **Observability**：Workers Logs，在後台 → `ilovefitness` → Logs 看錯誤
 
 ### 自訂網域（選用）
-網域在 Cloudflare 上的話，在 `wrangler.jsonc` 加上
-`"routes": [{ "pattern": "fit.example.com", "custom_domain": true }]`，
-並把這個網域也加進 Google 的「已授權的 JavaScript 來源」。
+網域在 Cloudflare 上的話，在 `wrangler.jsonc` 加
+`"routes": [{ "pattern": "fit.example.com", "custom_domain": true }]`，並把網域加進 Google 的「已授權的 JavaScript 來源」。
 
 ## 本機開發
 ```bash

@@ -12,9 +12,8 @@
   "d1_databases": [
     {
       "binding": "DB",
+      // 不寫 database_id：wrangler deploy 第一次會自動建立名為 ilovefitness 的 D1，之後沿用
       "database_name": "ilovefitness",
-      // 保持預設值即可：部署時 scripts/ensure-d1.mjs 會自動找到或建立資料庫並填入 ID
-      "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
@@ -23,9 +22,12 @@
     { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
     { "name": "WRITE_LIMITER", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
   ],
+  // 讓 .sql migration 檔可以被 Worker import（自動建表用）
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  // GOOGLE_CLIENT_ID 在 Cloudflare 後台設定（Settings → Variables and Secrets），
+  // keep_vars 讓部署時不會把後台設定的變數清掉；本機開發寫在 .dev.vars
+  "keep_vars": true,
   "vars": {
-    // Google OAuth 用戶端 ID。正式環境由 GitHub Actions 用 repo 變數 GOOGLE_CLIENT_ID 覆蓋（wrangler deploy --var）
-    "GOOGLE_CLIENT_ID": "",
     "APP_TZ_OFFSET_MIN": "480"
   },
   // 每週一 00:00（台灣時間）結算聯賽 = 週日 16:00 UTC；每小時也順便清過期 session

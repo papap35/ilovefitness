@@ -64,3 +64,6 @@ export function randomCode(len, alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789') {
   const r = crypto.getRandomValues(new Uint8Array(len));
   return [...r].map(x => alphabet[x % alphabet.length]).join('');
 }
+
+// 把 migration 檔切成單一 SQL 語句（先去掉註解）
+export const splitSql = sql => sql.replace(/--[^\n]*/g, '').split(';').map(s => s.trim()).filter(Boolean);

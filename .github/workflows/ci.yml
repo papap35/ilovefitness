@@ -1,0 +1,24 @@
+# 測試與打包檢查。部署由 Cloudflare Workers Builds 負責（連動 GitHub，main 合併後自動部署）。
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 單元測試
+        run: npm test
+      - name: 打包檢查
+        run: npx wrangler deploy --dry-run --outdir dist
