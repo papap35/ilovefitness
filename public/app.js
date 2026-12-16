@@ -1,6 +1,7 @@
 // 肌肌健身 — 會情勒、會數次數、會講話的健身 PWA
 // 純前端、無建置步驟。訪客資料存在 localStorage；登入後以 Cloudflare 上的伺服器為準。
 import { api, config, renderGoogleButton } from './api.js';
+import { evaluate, progress, badgeInfo, BADGES, TIER_NAMES } from './badges.js';
 
 /* ================= 工具 ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -25,6 +26,7 @@ const DEFAULTS = {
   account: null,           // 登入後伺服器回傳的使用者
   outbox: [],              // 離線時還沒送出的訓練
   unread: 0, pendingFriends: 0,
+  badges: [],              // 訪客模式解鎖的徽章 key
   settings: { voice: true, countVoice: true, rate: 1.05, sens: 1, vibrate: true, notify: false },
 };
 let S = load();
@@ -440,6 +442,7 @@ function vStats() {
       <div class="stat"><b>${bmi}</b><span>BMI</span></div>
       <div class="stat"><b>${p.goal && last ? Math.max(0, last - p.goal).toFixed(1) : '—'} kg</b><span>離目標還差</span></div>
     </div>
+    ${ws.at(-1)?.bodyFat != null ? `<p class="small mute" style="margin:0 0 6px">體脂 <b>${ws.at(-1).bodyFat}%</b>${ws.at(-1).source === 'health' ? '・🍎 來自健康 App' : ''}</p>` : ''}
     <canvas id="wchart" width="600" height="300"></canvas>
     <form id="wform" class="row" style="margin-top:10px"><input name="kg" type="number" step="0.1" inputmode="decimal" placeholder="今天幾公斤？" required>
     <button class="btn small">記錄</button></form>
@@ -539,6 +542,7 @@ function vFinish() {
     ${r.bonus ? `<div class="card hot"><b>${esc(r.bonus)}</b></div>` : ''}
     ${r.boosted ? '<div class="card hot"><b>⚡ 雙倍經驗券生效！</b></div>' : ''}
     ${(r.friendStreaks || []).map(f => `<div class="card"><b>🤝 和 ${esc(f.name)} 的好友連勝 ${f.streak} 天！</b></div>`).join('')}
+    ${(r.badges || []).length ? `<div class="card hot"><h3>🏅 解鎖新徽章</h3><div class="newb">${r.badges.map(badgeChip).join('')}</div></div>` : ''}
     <button class="btn" data-act="home">繼續</button>
   </div>`;
 }
@@ -667,6 +671,10 @@ function finishWorkout(partial = false) {
   for (const [k, v] of Object.entries(W.reps)) h.reps[k] = (h.reps[k] || 0) + v;
   if (!partial) {
     h.sessions = (h.sessions || 0) + 1;
+    const hr = new Date().getHours();
+    if (hr < 8) h.early = (h.early || 0) + 1;
+    if (hr >= 22) h.night = (h.night || 0) + 1;
+    if (W.mini) h.mini = (h.mini || 0) + 1;
     if (S.lastDone !== today) {
       S.streak = S.lastDone === addDays(today, -1) ? S.streak + 1 : 1;
       S.lastDone = today; streakUp = true;
@@ -683,6 +691,7 @@ function finishWorkout(partial = false) {
   h.xp = (h.xp || 0) + xp;
   S.xp += xp; S.gems += gems;
   event = null; moodCache = null;
+  const newBadges = S.account ? [] : localBadges();
   save();
   const payload = { today, hour: new Date().getHours(), reps: W.reps, mini: W.mini, partial };
   if (partial) {
@@ -691,16 +700,17 @@ function finishWorkout(partial = false) {
     submitWorkout(payload).then(() => render());
     return;
   }
-  lastResult = { xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini,
+  lastResult = { xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini, badges: newBadges,
     line: pick(['今天的你，打敗了昨天的你。', '脂肪：我會記住這一天的。', '明天也要來喔，我會想你的。', '你看，其實沒有那麼難嘛！']) };
   W = null; view = 'finish'; render();
   submitWorkout(payload).then(r => {
     if (!r) return;
-    Object.assign(lastResult, { xp: r.result.xp, gems: r.result.gems, bonus: r.result.bonus || lastResult.bonus, boosted: r.result.boosted, friendStreaks: r.result.friendStreaks });
-    if (view === 'finish') render();
+    Object.assign(lastResult, { xp: r.result.xp, gems: r.result.gems, bonus: r.result.bonus || lastResult.bonus, boosted: r.result.boosted, friendStreaks: r.result.friendStreaks, badges: r.badges || [] });
+    if (view === 'finish') render(); else celebrate(r.badges);
+    if (r.badges?.length) setTimeout(() => { fanfare(); Voice.say(`還解鎖了新徽章：${r.badges[0].name}！`); }, 3500);
   });
   confetti();
-  Voice.say(`全部完成！${streakUp ? `連勝${S.streak}天！` : ''}你今天超棒，肌肌以你為榮！`, true);
+  Voice.say(`全部完成！${streakUp ? `連勝${S.streak}天！` : ''}你今天超棒，肌肌以你為榮！${newBadges.length ? `還解鎖了新徽章：${newBadges[0].name}！` : ''}`, true);
 }
 
 function quitWorkout() {
@@ -886,7 +896,8 @@ app.addEventListener('submit', e => {
     const prev = S.weights.at(-1)?.kg;
     S.weights = S.weights.filter(w => w.date !== dstr()); S.weights.push({ date: dstr(), kg });
     save(); render();
-    if (S.account) api('/weights', { method: 'POST', body: { today: dstr(), kg } }).then(() => { questsCache = null; }).catch(() => {});
+    if (S.account) api('/weights', { method: 'POST', body: { today: dstr(), kg } }).then(r => { questsCache = null; applyUser(r.user); celebrate(r.badges); }).catch(() => {});
+    else { const nb = localBadges(); if (nb.length) { save(); setTimeout(() => celebrate(nb), 1200); } }
     toast(prev == null ? '記好了！' : kg < prev ? `比上次少 ${(prev - kg).toFixed(1)} kg！肌肌超開心 🥳` : kg > prev ? `多了 ${(kg - prev).toFixed(1)} kg……今天多做一組吧 👀` : '持平，穩住！');
   }
 });
@@ -1006,7 +1017,8 @@ function syncAccount() {
       }
       if (view === 'onboard' && S.profile) view = 'home';
       if (!W && ['home', 'league', 'friends', 'shop'].includes(view)) render();
-      if (r.unread && view === 'home' && !inboxShown && !W) showInbox();
+      if (r.badges?.length && !W && view !== 'finish') celebrate(r.badges);
+      else if (r.unread && view === 'home' && !inboxShown && !W) showInbox();
     } catch (e) {
       if (e.status === 401) {
         if (S.account) { S.account = null; save(); if (!W && view !== 'finish') render(); }
@@ -1067,7 +1079,7 @@ function ago(ts) {
   const m = Math.floor((Date.now() - ts) / 60000);
   return m < 1 ? '剛剛' : m < 60 ? `${m} 分鐘前` : m < 1440 ? `${Math.floor(m / 60)} 小時前` : `${Math.floor(m / 1440)} 天前`;
 }
-const MSG_ICON = { nudge: '👉', cheer: '👏', 'friend-request': '👋', friend: '🤝', 'friend-done': '💪', 'friend-streak': '🤝', league: '🏆' };
+const MSG_ICON = { nudge: '👉', cheer: '👏', 'friend-request': '👋', friend: '🤝', 'friend-done': '💪', 'friend-streak': '🤝', league: '🏆', badge: '🏅' };
 async function showInbox() {
   inboxShown = true;
   try {
@@ -1249,8 +1261,102 @@ async function loadShop() {
   } catch (e) { el.innerHTML = `<p class="center mute">${esc(e.message)}</p>`; }
 }
 
+/* ---------- 成就徽章 ---------- */
+function localStats() {
+  const days = Object.values(S.history);
+  const sum = f => days.reduce((a, h) => a + (+f(h) || 0), 0);
+  const ws = S.weights, first = ws[0]?.kg;
+  return {
+    workouts: sum(h => h.sessions), reps: sum(h => Object.values(h.reps || {}).reduce((a, b) => a + b, 0)),
+    squat: sum(h => h.reps?.squat), pushup: sum(h => h.reps?.pushup), plank: sum(h => h.reps?.plank),
+    early: sum(h => h.early), night: sum(h => h.night), mini: sum(h => h.mini),
+    bestStreak: Math.max(S.bestStreak, S.streak), level: levelOf(S.xp), weighDays: ws.length,
+    lostKg: first ? Math.round((first - Math.min(...ws.map(w => w.kg))) * 10) / 10 : 0,
+  };
+}
+const ONLINE_ONLY = new Set(BADGES.filter(b => b.online).map(b => b.id));
+/** 訪客模式：在手機上判定徽章並發鑽石 */
+function localBadges() {
+  const nb = evaluate(localStats(), S.badges).filter(b => !ONLINE_ONLY.has(b.id));
+  for (const b of nb) { S.badges.push(b.key); S.gems += b.gems; }
+  return nb;
+}
+const localWall = () => ({ badges: progress(localStats(), S.badges, { online: false }), count: S.badges.length, guest: true });
+let wallCache = null;
+const badgeChip = b => `<div class="bchip"><span class="medal c${b.color}">${b.ico}</span><div><b>${esc(b.name)}・${b.tierName}</b><div class="small mute">${esc(b.desc)}・💎 +${b.gems}</div></div></div>`;
+function badgeGrid(w) {
+  if (!w) return '<p class="small mute">載入中…</p>';
+  wallCache = w;
+  const total = BADGES.filter(b => !w.guest || !b.online).reduce((a, b) => a + b.goals.length, 0);
+  const got = w.badges.reduce((a, b) => a + b.level, 0);
+  return `<p class="small mute">已收集 ${got} / ${total}・點徽章看下一階${w.guest ? '・登入解鎖好友、聯賽等更多徽章' : ''}</p>
+    <div class="bgrid">${w.badges.map(b => `<button class="bdg ${b.level ? '' : 'locked'}" data-act="badge" data-id="${b.id}">
+      <span class="medal c${b.color}">${b.ico}</span><b>${esc(b.name)}</b>
+      <span class="pips">${Array.from({ length: b.levels }, (_, i) => `<i class="${i < b.level ? 'on' : ''}"></i>`).join('')}</span>
+      <span class="prog thin"><i style="width:${b.frac * 100}%"></i></span></button>`).join('')}</div>`;
+}
+async function loadBadges() {
+  const el = $('#badges');
+  if (!el || !S.account) return;
+  try {
+    const r = await api('/achievements');
+    if (r.fresh?.length) { applyUser({ ...S.account, gems: r.gems }); celebrate(r.fresh); }
+    el.innerHTML = `<h2>🏅 成就徽章</h2>${badgeGrid(r)}`;
+  } catch { el.innerHTML = '<h2>🏅 成就徽章</h2><p class="small mute">離線中，連上網路再看看</p>'; }
+}
+/** 解鎖慶祝 */
+function celebrate(list) {
+  if (!list?.length || W) return;
+  fanfare(); confetti(30); buzz([80, 40, 80, 40, 160]);
+  const b = list[0];
+  modal(`<div class="center"><div class="bigmedal medal c${b.color} pop">${b.ico}</div>
+    <h2>解鎖新徽章！</h2></div>
+    <div class="newb">${list.map(badgeChip).join('')}</div>
+    <p class="center small mute">共獲得 💎 ${list.reduce((a, x) => a + x.gems, 0)}</p>
+    <button class="btn" data-act="mclose">太讚了 💪</button>`);
+  Voice.say(`恭喜！解鎖${list.length > 1 ? `${list.length}個` : ''}新徽章：${b.name}，${b.tierName}牌！`);
+  if (view !== 'workout') { const top = $('.topbar .gem'); if (top) top.textContent = `💎 ${S.gems}`; }
+}
+
+/* ---------- iPhone 健康 App（小米體重計） ---------- */
+let healthToken = null, healthState = null;
+const healthUrl = () => `${location.origin}/api/health/import?text=1`;
+function healthCard() {
+  if (!S.account) return '';
+  return `<div class="card" id="health"><h2>🍎 iPhone 健康 App 同步</h2><p class="small mute">載入中…</p></div>`;
+}
+function healthBody() {
+  const h = healthState || {};
+  const last = h.lastImport ? `最近同步：${h.lastImport.date} ${h.lastImport.kg} kg${h.lastImport.bodyFat != null ? `・體脂 ${h.lastImport.bodyFat}%` : ''}` : '還沒有同步過';
+  const intro = `<p class="small">小米體重計 → <b>Zepp Life / 小米運動健康</b> → <b>Apple 健康</b> → <b>iOS 捷徑</b> → 肌肌。<br>
+    網頁 App 不能直接讀 HealthKit，所以用一個捷徑每天把體重送過來，設好之後量完體重就會自動同步。</p>`;
+  if (!h.hasToken && !healthToken) return `${intro}<button class="btn blue" data-act="health-token">🔑 產生捷徑金鑰</button>`;
+  const steps = `<ol class="steps small">
+    <li>Zepp Life：我的 → 第三方接入 → <b>Apple 健康</b> 打開（小米運動健康：設定 → 資料共享 → Apple 健康）。</li>
+    <li>打開「<b>捷徑</b>」App → ＋ 新增捷徑。</li>
+    <li>加入「<b>尋找健康樣本</b>」：類型「體重」、排序「開始日期・最新到最舊」、限制 <b>1</b> 筆。<br><span class="mute">（想同步體脂再加一個「體脂肪百分比」）</span></li>
+    <li>加入「<b>取得 URL 內容</b>」：網址貼上下面的網址，方法 <b>POST</b>；<br>標頭 <code>Authorization</code> ＝ <code>Bearer 你的金鑰</code>；<br>要求本文選 <b>JSON</b>：<code>weight</code> ＝ 健康樣本、<code>date</code> ＝ 健康樣本的「開始日期」、<code>bodyFat</code> ＝ 體脂樣本（選填）。</li>
+    <li>加入「<b>顯示通知</b>」，內容選「URL 的內容」，就能看到肌肌的回覆。</li>
+    <li>自動化 → 個人自動化 → <b>App</b> → 選 Zepp Life →「已關閉」→ 執行這個捷徑，關掉「執行前先詢問」。量完體重關掉 App 就同步了。</li></ol>`;
+  return `${intro}<p class="small"><b class="okc">${esc(last)}</b>${h.lastUsed ? `<br><span class="mute">捷徑上次連線 ${ago(h.lastUsed)}</span>` : ''}</p>
+    <label class="f">網址</label><div class="copy"><code>${esc(healthUrl())}</code><button class="btn small ghost" data-act="copy" data-text="${esc(healthUrl())}">複製</button></div>
+    <label class="f">金鑰</label>${healthToken
+      ? `<div class="copy"><code>Bearer ${esc(healthToken)}</code><button class="btn small ghost" data-act="copy" data-text="Bearer ${esc(healthToken)}">複製</button></div>
+         <p class="small warnc">⚠️ 金鑰只會顯示這一次，請現在貼到捷徑裡。不要分享給別人。</p>`
+      : `<p class="small mute">金鑰已經建立（為了安全不再顯示）。忘記了就重新產生，舊的會失效。</p>`}
+    <details><summary class="small"><b>📱 捷徑設定步驟</b></summary>${steps}</details>
+    <div class="row" style="margin-top:10px"><button class="btn small ghost" data-act="health-token">🔄 重新產生金鑰</button>
+    <button class="btn small ghost" data-act="health-revoke" style="color:#ff4b4b">停用</button></div>`;
+}
+async function loadHealth() {
+  const el = $('#health');
+  if (!el || !S.account) return;
+  try { healthState = await api('/health/status'); } catch { /* 離線就用上次的 */ }
+  el.innerHTML = `<h2>🍎 iPhone 健康 App 同步</h2>${healthBody()}`;
+}
+
 /* ---------- 我的 ---------- */
-function vMe() { return `${topbar()}${accountCard()}${vStats()}${vSettings()}`; }
+function vMe() { return `${topbar()}${accountCard()}<div class="card" id="badges"><h2>🏅 成就徽章</h2>${badgeGrid(S.account ? null : localWall())}</div>${vStats()}${healthCard()}${vSettings()}`; }
 function accountCard() {
   const a = S.account;
   if (a) return `<div class="card"><div class="row">${a.avatar ? `<img class="avatar" src="${esc(a.avatar)}" referrerpolicy="no-referrer" alt="">` : `<span class="mini">${mascot('happy')}</span>`}
@@ -1272,7 +1378,11 @@ async function mergeHistory() {
       const cur = S.history[d] || {};
       if ((cur.sessions || 0) < h.sessions) { S.history[d] = { ...cur, sessions: h.sessions, xp: Math.max(cur.xp || 0, h.xp) }; changed = true; }
     }
-    for (const w of r.weights) if (!S.weights.some(x => x.date === w.date)) { S.weights.push(w); changed = true; }
+    for (const w of r.weights) {
+      const cur = S.weights.find(x => x.date === w.date);
+      if (!cur) { S.weights.push(w); changed = true; }
+      else if (cur.kg !== w.kg || (cur.bodyFat ?? null) !== (w.bodyFat ?? null)) { Object.assign(cur, w); changed = true; }
+    }
     if (changed) {
       S.weights.sort((a, b) => a.date.localeCompare(b.date)); save();
       if (view === 'me' && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) render();
@@ -1286,11 +1396,37 @@ const afterRender = {
   league: () => (S.account ? loadLeague() : mountGoogle('gbtn-wall')),
   friends: () => (S.account ? loadFriends() : mountGoogle('gbtn-wall')),
   shop: () => (S.account ? loadShop() : mountGoogle('gbtn-wall')),
-  me: () => { drawWeightChart(); mountGoogle('gbtn-me'); if (!mergeHistory.done) { mergeHistory.done = true; mergeHistory(); } },
+  me: () => { drawWeightChart(); mountGoogle('gbtn-me'); loadBadges(); loadHealth(); if (!mergeHistory.done) { mergeHistory.done = true; mergeHistory(); } },
 };
 
 Object.assign(actions, {
   inbox: () => showInbox(),
+  badge: el => {
+    const b = BADGES.find(x => x.id === el.dataset.id);
+    const st = wallCache?.badges.find(x => x.id === b.id);
+    modal(`<div class="center"><div class="bigmedal medal c${st?.color ?? -1}">${b.ico}</div><h2>${esc(b.name)}</h2>
+      <p class="small mute">目前：${st?.value ?? 0}</p></div>
+      <div class="tierlist">${b.goals.map((g, i) => { const info = badgeInfo(`${b.id}:${g}`); const ok = i < (st?.level || 0);
+        return `<div class="${ok ? 'ok' : ''}"><span class="medal sm c${ok ? info.color : -1}">${ok ? '✓' : i + 1}</span>
+          <div class="grow"><b>${TIER_NAMES[info.color]}</b>・${esc(info.desc)}</div><span class="small">💎 ${info.gems}</span></div>`; }).join('')}</div>
+      <button class="btn" data-act="mclose">好</button>`);
+  },
+  copy: async el => {
+    try { await navigator.clipboard.writeText(el.dataset.text); toast('已複製 📋'); }
+    catch { toast('複製失敗，請長按文字手動複製'); }
+  },
+  'health-token': async () => {
+    try {
+      const r = await api('/health/token', { method: 'POST' });
+      healthToken = r.token; healthState = { ...(healthState || {}), hasToken: true };
+      const el = $('#health'); if (el) el.innerHTML = `<h2>🍎 iPhone 健康 App 同步</h2>${healthBody()}`;
+      toast('金鑰產生好了，照步驟貼到捷徑裡 🔑', 3000);
+    } catch (e) { toast(e.message); }
+  },
+  'health-revoke': async () => {
+    try { await api('/health/token/revoke', { method: 'POST' }); healthToken = null; toast('已停用，捷徑不能再送資料進來'); loadHealth(); }
+    catch (e) { toast(e.message); }
+  },
   'push-test': async () => {
     try { const r = await api('/push/test', { method: 'POST' }); toast(r.sent ? `已送出到 ${r.sent} 個裝置 🔔` : '送出失敗，試試重新開啟推播'); if (!r.sent) ensurePushSubscription(true); }
     catch (e) { toast(e.message); }
@@ -1302,7 +1438,7 @@ Object.assign(actions, {
       applyUser(r.user); questsCache = null; fanfare(); buzz([60, 40, 60]);
       toast(`簽到第 ${r.day} 天！+💎 ${r.gems}${r.freeze ? ' 和 🧊 連勝凍結' : ''}`);
       Voice.say(r.day === 7 ? '連續簽到七天！你太棒了！' : `簽到成功，第${r.day}天`);
-      render();
+      render(); celebrate(r.badges);
     } catch (e) { toast(e.message); }
   },
   claim: async el => {
@@ -1311,7 +1447,7 @@ Object.assign(actions, {
       applyUser(r.user); questsCache = { date: dstr(), quests: r.quests, chest: r.chest };
       fanfare(); toast(`+💎 ${r.gems}`);
       if (el.dataset.id === 'chest') { confetti(30); Voice.say('開寶箱！今天的任務全部完成！'); }
-      render();
+      render(); celebrate(r.badges);
     } catch (e) { toast(e.message); }
   },
   buy: el => buy(el.dataset.item),
@@ -1331,16 +1467,16 @@ Object.assign(actions, {
     } catch { /* 使用者取消 */ }
   },
   respond: async el => {
-    try { await api('/friends/respond', { method: 'POST', body: { id: el.dataset.id, accept: !!el.dataset.ok } }); toast(el.dataset.ok ? '成為好友了 🤝' : '已略過'); loadFriends(); }
+    try { const r = await api('/friends/respond', { method: 'POST', body: { id: el.dataset.id, accept: !!el.dataset.ok } }); toast(el.dataset.ok ? '成為好友了 🤝' : '已略過'); loadFriends(); celebrate(r.badges); }
     catch (e) { toast(e.message); }
   },
   poke: async el => {
     const kind = el.dataset.kind;
     try {
-      await api('/friends/poke', { method: 'POST', body: { id: el.dataset.id, kind, today: dstr() } });
+      const r = await api('/friends/poke', { method: 'POST', body: { id: el.dataset.id, kind, today: dstr() } });
       questsCache = null; beep(kind === 'nudge' ? 330 : 990, 120); buzz(50);
       toast(kind === 'nudge' ? '戳下去了 👉 他會收到肌肌的情勒' : '加油送出 👏');
-      loadFriends();
+      loadFriends(); celebrate(r.badges);
     } catch (e) { toast(e.message); }
   },
   'friend-menu': el => modal(`<h2 class="center">${esc(el.dataset.name)}</h2>
@@ -1370,7 +1506,7 @@ app.addEventListener('submit', async e => {
   if (e.target.id === 'addf') {
     try {
       const r = await api('/friends/request', { method: 'POST', body: { code: f.code } });
-      toast(r.status === 'accepted' ? `你和 ${r.name} 是好友了 🤝` : `已送出邀請給 ${r.name}`); loadFriends();
+      toast(r.status === 'accepted' ? `你和 ${r.name} 是好友了 🤝` : `已送出邀請給 ${r.name}`); loadFriends(); celebrate(r.badges);
     } catch (err) { toast(err.message); }
   } else if (e.target.id === 'devlogin-form') {
     try { onLoggedIn(await api('/auth/dev', { method: 'POST', body: { name: f.name } })); } catch (err) { toast(err.message); }

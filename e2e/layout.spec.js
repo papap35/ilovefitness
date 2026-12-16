@@ -1,0 +1,157 @@
+// 每個畫面在桌機、平板、手機（到 320px）都不能跑版
+import { test, expect } from '@playwright/test';
+import { guestState, prepare, devLogin, apiCall, expectNoLayoutBreak } from './helpers.js';
+
+const tab = (page, v) => page.locator(`nav.tabs [data-v="${v}"]`).click();
+// 解鎖徽章會跳慶祝視窗，有的話先拍照檢查再關掉
+async function closeCelebration(page, label) {
+  const sheet = page.locator('.msheet');
+  try { await sheet.waitFor({ state: 'visible', timeout: 1500 }); } catch { return false; }
+  if (label) await expectNoLayoutBreak(page, label);
+  await sheet.locator('[data-act=mclose]').click();
+  await expect(sheet).toBeHidden();
+  return true;
+}
+
+test.describe('訪客模式', () => {
+  test('第一次打開：設定個人資料', async ({ page }) => {
+    await prepare(page, null);
+    await page.goto('/');
+    await expect(page.locator('#onb')).toBeVisible();
+    await expectNoLayoutBreak(page, '01-onboard');
+    await page.fill('#onb [name=name]', '小明');
+    await page.fill('#onb [name=height]', '170');
+    await page.fill('#onb [name=weight]', '85');
+    await page.fill('#onb [name=goal]', '70');
+    await page.locator('#onb button.btn').click();
+    await expect(page.locator('[data-act=start]')).toBeVisible();
+    await expectNoLayoutBreak(page, '02-home-new');
+  });
+
+  test('首頁、我的（徽章牆）、需要登入的分頁', async ({ page }) => {
+    await prepare(page, guestState());
+    await page.goto('/');
+    await expect(page.locator('[data-act=start]')).toBeVisible();
+    await expectNoLayoutBreak(page, '03-home-guest');
+
+    await tab(page, 'me');
+    await expect(page.locator('#badges .bdg').first()).toBeVisible();
+    // 9 天連勝 → 不斷電徽章至少到銀
+    await expect(page.locator('#badges [data-id=streak] .pips i.on')).toHaveCount(2);
+    await expectNoLayoutBreak(page, '04-me-guest');
+
+    await page.locator('#badges [data-id=streak]').click();
+    await expect(page.locator('.msheet .tierlist')).toBeVisible();
+    await expectNoLayoutBreak(page, '05-badge-detail');
+    await page.locator('.msheet [data-act=mclose]').click();
+
+    for (const v of ['league', 'friends', 'shop']) {
+      await tab(page, v);
+      await expect(page.locator('.card h2').first()).toBeVisible();
+      await expectNoLayoutBreak(page, `06-${v}-guest`);
+    }
+  });
+
+  test('完整訓練流程：倒數 → 計數 → 休息 → 完成 + 解鎖徽章', async ({ page }) => {
+    await prepare(page, guestState({ history: {}, streak: 0, bestStreak: 0, lastDone: null, xp: 0, gems: 50 }));
+    await page.goto('/');
+    await page.locator('[data-act=start]').click();
+    await expect(page.locator('[data-act=go-now]')).toBeVisible();
+    await expectNoLayoutBreak(page, '07-workout-countdown');
+    await page.locator('[data-act=go-now]').click();
+
+    const shots = new Set();
+    for (let i = 0; i < 80; i++) {
+      if (await page.locator('.finish').isVisible()) break;
+      // 口袋模式會鎖螢幕，3 秒沒有感測器資料會自動改手動
+      const lock = page.locator('.lock').filter({ visible: true }).first();
+      if (await lock.count() && !shots.has('lock')) { shots.add('lock'); await expectNoLayoutBreak(page, '08-workout-lock'); }
+      const plus = page.locator('[data-act=rep-plus]');
+      const done = page.locator('[data-act=set-done]').filter({ visible: true }).first();
+      const skip = page.locator('[data-act=rest-skip]');
+      const go = page.locator('[data-act=go-now]');
+      if (await skip.isVisible()) {
+        if (!shots.has('rest')) { shots.add('rest'); await expectNoLayoutBreak(page, '10-workout-rest'); }
+        await skip.click();
+      } else if (await go.isVisible()) {
+        await go.click();
+      } else if (await done.isVisible()) {
+        if (await plus.isVisible()) {
+          for (let k = 0; k < 3; k++) await plus.click();
+          if (!shots.has('active')) { shots.add('active'); await expectNoLayoutBreak(page, '09-workout-active'); }
+        }
+        await done.click();
+      } else {
+        await page.waitForTimeout(500);
+      }
+    }
+    await expect(page.locator('.finish')).toBeVisible();
+    await expect(page.locator('.finish .newb')).toContainText('勤勞的肌肉');
+    await expectNoLayoutBreak(page, '11-finish');
+    expect(shots.has('active')).toBeTruthy();
+  });
+});
+
+test.describe('登入後', () => {
+  test('首頁、聯賽、好友、商店、我的、收件匣、iPhone 健康同步', async ({ page, request }) => {
+    const suffix = Math.random().toString(36).slice(2, 7);
+    // 好友 B（用另一組 cookie）
+    const b = await devLogin(request, '隔壁很會練的阿明' + suffix);
+    // 自己
+    await devLogin(page.request, '超級無敵想變瘦的小胖胖' + suffix);
+    const bMe = await apiCall(request, 'GET', `/me?today=${new Date().toISOString().slice(0, 10)}`);
+    await apiCall(page.request, 'POST', '/friends/request', { code: bMe.user.friendCode });
+    const inc = await apiCall(request, 'GET', `/friends?today=${new Date().toISOString().slice(0, 10)}`);
+    await apiCall(request, 'POST', '/friends/respond', { id: inc.incoming[0].id, accept: true });
+    expect(b.user || b).toBeTruthy();
+
+    await prepare(page, guestState({ history: {}, weights: [] }));
+    await page.goto('/');
+    await expect(page.locator('.bell')).toBeVisible();
+    // 第一次同步會補發徽章（匯入的 9 天連勝）→ 慶祝畫面
+    await closeCelebration(page, '20-badge-celebrate');
+    await expect(page.locator('[data-act=checkin]')).toBeVisible();
+    await expect(page.locator('#quests .quest').first()).toBeVisible();
+    await expectNoLayoutBreak(page, '21-home-online');
+
+    await page.locator('[data-act=checkin]').click();
+    await expect(page.locator('.ck .got').first()).toBeVisible();
+    await closeCelebration(page);
+
+    await tab(page, 'league');
+    await expect(page.locator('#lg .card, #lg .ranks').first()).toBeVisible();
+    await expectNoLayoutBreak(page, '22-league');
+    await page.locator('[data-act=lgtab][data-t=friends]').click();
+    await expect(page.locator('#lg .rk').first()).toBeVisible();
+    await expectNoLayoutBreak(page, '23-league-friends');
+
+    await tab(page, 'friends');
+    await expect(page.locator('#fr .fr').first()).toBeVisible();
+    await expectNoLayoutBreak(page, '24-friends');
+    await page.locator('#fr [data-act=poke]').first().click();
+    await expect(page.locator('#fr [data-act=poke][disabled]')).toBeVisible();
+    expect(await closeCelebration(page, '24b-badge-celebrate-poke')).toBeTruthy(); // 第一次戳 → 監督者徽章
+
+    await tab(page, 'shop');
+    await expect(page.locator('#shop .shopi').first()).toBeVisible();
+    await expectNoLayoutBreak(page, '25-shop');
+
+    await tab(page, 'me');
+    await expect(page.locator('#badges .bdg').first()).toBeVisible();
+    await expect(page.locator('#badges [data-id=friends] .pips i.on')).toHaveCount(1);
+    await expect(page.locator('#health [data-act=health-token]')).toBeVisible();
+    await page.locator('#health [data-act=health-token]').click();
+    await expect(page.locator('#health code').nth(1)).toContainText('Bearer ilf_');
+    await page.locator('#health details summary').click();
+    await expectNoLayoutBreak(page, '26-me-online-health');
+
+    // 用捷徑的方式送體重進來，回到我的頁面要看得到
+    const token = (await page.locator('#health code').nth(1).innerText()).replace('Bearer ', '').trim();
+    const r = await request.post('/api/health/import?text=1', { headers: { authorization: `Bearer ${token}` }, data: { weight: '88.8 kg', bodyFat: '0.25' } });
+    expect(await r.text()).toContain('88.8');
+
+    await page.locator('.bell').click();
+    await expect(page.locator('.msheet .inbox')).toBeVisible();
+    await expectNoLayoutBreak(page, '27-inbox');
+  });
+});
