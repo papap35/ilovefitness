@@ -11,8 +11,25 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
   font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; }
-body { overscroll-behavior: none; }
-#app { max-width: 520px; margin: 0 auto; min-height: 100%; padding: calc(12px + var(--safe-t)) 16px calc(90px + var(--safe-b)); }
+/* 整頁不捲動、不回彈：只有 #app 裡面捲，底部選單才不會跟著跑掉（iOS Safari 的 fixed 會被回彈拖走） */
+html, body { overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0;
+  /* 不能長按選字、不跳出放大鏡和「拷貝」選單；連點也不會放大 */
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+input, textarea, code, [contenteditable], .selectable { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+img, svg { -webkit-user-drag: none; }
+#shell { position: fixed; inset: 0; overflow: hidden; }
+#app { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: calc(12px + var(--safe-t)) max(16px, calc((100% - 488px) / 2)) calc(90px + var(--safe-b)); }
+/* 訓練畫面是全螢幕固定的，不能捲 */
+#app.full { overflow: hidden; touch-action: none; }
+#app.full button, #app.full .touchpad { touch-action: manipulation; }
+/* 手機橫過來時把畫面轉回直的（iPhone 的 PWA 不支援鎖定方向） */
+html.rot #shell { inset: auto; top: 50%; left: 50%; width: var(--sw); height: var(--sh); transform: translate(-50%, -50%) rotate(var(--rot)); }
+html.rot.rl { --safe-t: env(safe-area-inset-left, 0px); --safe-b: env(safe-area-inset-right, 0px); }
+html.rot.rr { --safe-t: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-left, 0px); }
+/* E2E 截整頁圖用：暫時改回整頁捲動 */
+html.capture, html.capture body, html.capture #shell, html.capture #app { position: static; height: auto; overflow: visible; }
 h1, h2, h3 { margin: 0 0 8px; }
 h2 { font-size: 20px; }
 p { line-height: 1.55; }
@@ -36,7 +53,7 @@ p { line-height: 1.55; }
 .btn.ghost:active { box-shadow: none; }
 .btn.small { padding: 9px 12px; font-size: 14px; border-radius: 12px; width: auto; }
 .btn:disabled { background: var(--line); box-shadow: 0 4px 0 #ccc; color: #aaa; }
-.link { background: none; border: 0; color: var(--blue); font: inherit; font-weight: 700; padding: 8px; cursor: pointer; }
+.link { background: none; border: 0; color: var(--blue); font: inherit; font-weight: 700; padding: 8px; min-height: 40px; cursor: pointer; }
 
 /* cards */
 .card { border: 2px solid var(--line); border-radius: 18px; padding: 16px; margin: 14px 0; background: #fff; }
@@ -90,11 +107,19 @@ p { line-height: 1.55; }
 .week .done b { background: var(--orange); color: #fff; }
 .week .frozen b { background: #b3e5fc; }
 .week .today b { outline: 3px solid var(--green); }
+.dots333 { display: flex; gap: 10px; margin: 8px 0 4px; }
+.dots333 i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--soft); border: 2px dashed #d0d0d0; font-style: normal; font-size: 22px; }
+.dots333 i.on { background: #d7ffb8; border: 2px solid var(--green); }
+.finish .w333 { text-align: left; }
 
 /* bottom nav */
-nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 2px solid var(--line);
-  display: flex; justify-content: center; padding-bottom: var(--safe-b); z-index: 10; }
-nav.tabs button { flex: 1; max-width: 170px; background: none; border: 0; padding: 10px 0 12px; font: inherit; font-weight: 800; font-size: 12px; color: #afafaf; cursor: pointer; }
+/* 不用 border-top（那 2px 點不到），整條選單都是按鈕；iPhone Home 條那段也算在按鈕裡 */
+nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; box-shadow: inset 0 2px 0 var(--line);
+  display: flex; justify-content: center; align-items: stretch; z-index: 10; }
+nav.tabs button { flex: 1; max-width: 170px; min-height: 56px; background: none; border: 0; margin: 0; padding: 10px 0 calc(10px + var(--safe-b));
+  font: inherit; font-weight: 800; font-size: 12px; color: #afafaf; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+nav.tabs button:active i { transform: scale(.88); }
+nav.tabs button * { pointer-events: none; }
 nav.tabs button i { display: block; font-style: normal; font-size: 24px; margin-bottom: 2px; filter: grayscale(1) opacity(.6); }
 nav.tabs button.on { color: var(--blue); }
 nav.tabs button.on i { filter: none; }
@@ -349,3 +374,5 @@ select { min-width: 0; text-overflow: ellipsis; }
 .seg.levels label i { display: block; font-style: normal; font-size: 22px; margin-bottom: 2px; }
 .plan li.warm, .plan li.cool, .plan li.hiit { color: var(--mute); }
 .plan li.hiit { color: var(--orange-d); }
+/* 手機、平板：選單整條平分，兩側不留點不到的空白（桌機用滑鼠才保留置中） */
+@media (max-width: 1023px) { nav.tabs button { max-width: none; } }

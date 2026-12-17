@@ -1,6 +1,7 @@
 // 每個畫面在桌機、平板、手機（到 320px）都不能跑版
 import { test, expect } from '@playwright/test';
 import { guestState, prepare, devLogin, apiCall, expectNoLayoutBreak, spoken, today } from './helpers.js';
+import { weekDays } from '../public/week.js';
 
 const tab = (page, v) => page.locator(`nav.tabs [data-v="${v}"]`).click();
 // 解鎖徽章會跳慶祝視窗，有的話先拍照檢查再關掉
@@ -121,6 +122,84 @@ test.describe('訪客模式', () => {
     for (const x of said) { expect(x.text).not.toMatch(/[{}]|undefined|NaN/); expect(x.lang).toBe('zh-TW'); }
     expect(said.some(x => x.text.includes('暖身'))).toBeTruthy();
     expect(said.some(x => x.text.includes('第1組'))).toBeTruthy();
+  });
+});
+
+test.describe('每週 333', () => {
+  test('首頁卡片：本週滿 30 分鐘的天數、麻吉情勒', async ({ page }) => {
+    const t = today();
+    const st = guestState();
+    // 本週今天以前的日子，最多兩天標成「滿 30 分鐘」
+    const past = weekDays(t).filter(d => d < t).slice(-2);
+    for (const d of past) st.history[d] = { ...(st.history[d] || {}), sessions: 1, long: 1, minutes: 32 };
+    await prepare(page, st);
+    await page.goto('/');
+    const card = page.locator('#w333');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.tag')).toHaveText(`${past.length} / 3 天`);
+    await expect(card.locator('.dots333 i.on')).toHaveCount(past.length);
+    await expect(card.locator('.dots333 i')).toHaveCount(3);
+    await card.scrollIntoViewIfNeeded();
+    await expectNoLayoutBreak(page, '03b-home-333');
+  });
+
+  test('「輕鬆」算不到 333，會提醒換難度', async ({ page }) => {
+    await prepare(page, guestState({ profile: { ...guestState().profile, difficulty: 1 } }));
+    await page.goto('/');
+    await expect(page.locator('#w333')).toContainText('算不到 333');
+    await page.locator('#w333 [data-act=tab]').click();
+    await expect(page.locator('nav.tabs [data-v=me].on')).toBeVisible();
+  });
+});
+
+test.describe('手機操作', () => {
+  test.skip(({ isMobile }) => !isMobile, '只測手機');
+
+  test('選單固定、不能選字、訓練畫面不能捲、返回鍵先問、橫拿會轉回直的', async ({ page }) => {
+    await prepare(page, guestState());
+    await page.goto('/');
+    const vp = page.viewportSize();
+    // 捲到底，底部選單還是貼在畫面最下面
+    await page.locator('#app').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    const nav = await page.locator('nav.tabs').boundingBox();
+    expect(Math.abs(nav.y + nav.height - vp.height)).toBeLessThan(2);
+    expect(await page.evaluate(() => document.scrollingElement.scrollTop)).toBe(0);
+    // 選單不在捲動區裡（iOS 點擊位置會對不準），而且整條每一點都點得到按鈕
+    expect(await page.evaluate(() => !!document.querySelector('#app nav.tabs'))).toBe(false);
+    const dead = await page.evaluate(() => {
+      const n = document.querySelector('nav.tabs').getBoundingClientRect(), out = [];
+      for (let y = n.top + 0.5; y < n.bottom; y += 4) for (let x = 0.5; x < innerWidth; x += 8)
+        if (!document.elementFromPoint(x, y)?.closest('nav.tabs button')) out.push(`${Math.round(x)},${Math.round(y)}`);
+      return out;
+    });
+    expect(dead, '選單點不到的位置').toEqual([]);
+    await page.locator('nav.tabs [data-v=me]').click({ position: { x: 5, y: 2 } });
+    await expect(page.locator('nav.tabs [data-v=me].on')).toBeVisible();
+    await page.locator('nav.tabs [data-v=home]').click();
+    // 不能長按選字，輸入框可以
+    expect(await page.evaluate(() => getComputedStyle(document.body).webkitUserSelect || getComputedStyle(document.body).userSelect)).toBe('none');
+    // 訓練畫面是全螢幕，不能捲
+    await page.locator('[data-act=start]').click();
+    await expect(page.locator('[data-act=go-now]')).toBeVisible();
+    expect(await page.locator('#app').evaluate(el => getComputedStyle(el).overflowY)).toBe('hidden');
+    // 返回鍵：不離開訓練，跳出「要放棄嗎」
+    await page.goBack();
+    await expect(page.locator('[data-act=quit-confirm]')).toBeVisible();
+    await expect(page.locator('.wk')).toBeVisible();
+    await page.locator('[data-act=mclose]').click();
+    // 橫拿：整個畫面轉回直的，還是蓋滿整個螢幕
+    await page.setViewportSize({ width: vp.height, height: vp.width });
+    if (Math.min(vp.width, vp.height) >= 600) { // 平板橫拿本來就好用，不轉
+      await expect(page.locator('html.rot')).toHaveCount(0);
+      return;
+    }
+    await expect(page.locator('html.rot')).toHaveCount(1);
+    await expectNoLayoutBreak(page, '07b-workout-landscape');
+    const shell = await page.locator('#shell').boundingBox();
+    expect(Math.abs(shell.width - vp.height)).toBeLessThan(2);
+    expect(Math.abs(shell.height - vp.width)).toBeLessThan(2);
+    await page.setViewportSize(vp);
+    await expect(page.locator('html.rot')).toHaveCount(0);
   });
 });
 

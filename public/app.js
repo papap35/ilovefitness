@@ -4,6 +4,7 @@ import { api, config, renderGoogleButton } from './api.js';
 import { evaluate, progress, badgeInfo, BADGES, TIER_NAMES } from './badges.js';
 import { SPECIES, RARITY, STAGES, BRANCHES, FOODS, SHARD, SHARDS_PER_EGG, MAX_PETS, PET_LINES, newPet, feed, onWorkout, dropsFor, addItems, hatchSpecies, petStatus, petLook } from './pets.js';
 import { EX, LEVELS, LEVEL_ORDER, levelInfo, planFor, estSeconds, countdownFor } from './plan.js';
+import { GOAL_DAYS, GOAL_MIN, creditMinutes, weekProgress, weekLine } from './week.js';
 import { LANGS, PERSONAS, coachLine, exName, unitOf, langOf, pickVoice, voicesFor, voiceQuality } from './coach.js';
 
 /* ================= 工具 ================= */
@@ -23,7 +24,7 @@ const DEFAULTS = {
   profile: null,          // {name, height, weight, goal, difficulty, reminder}
   xp: 0, gems: 50, freezes: 0,
   streak: 0, bestStreak: 0, lastDone: null, lostStreak: 0,
-  history: {},            // 'YYYY-MM-DD': {xp, reps:{id:n}, sessions, frozen}
+  history: {},            // 'YYYY-MM-DD': {xp, reps:{id:n}, sessions, frozen, long（滿 30 分鐘的次數）, minutes}
   weights: [],            // [{date, kg}]
   notifiedOn: null,
   account: null,           // 登入後伺服器回傳的使用者
@@ -351,6 +352,27 @@ async function keepAwake(on) {
   } catch { /* 不支援 */ }
 }
 
+/* ================= 直立畫面 ================= */
+// Android 安裝後靠 manifest 的 orientation 鎖住；iPhone 不能鎖，就在手機橫過來時把整個畫面轉回直的
+function keepPortrait() {
+  const H = document.documentElement;
+  const a = ((screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
+  const phone = matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600;
+  const land = innerWidth > innerHeight;
+  const rot = phone && land ? (a === 270 ? 90 : -90) : 0; // 逆時針轉 90° 的手機（angle 90）內容要轉 -90°
+  H.classList.toggle('rot', !!rot);
+  H.classList.toggle('rl', rot === -90);
+  H.classList.toggle('rr', rot === 90);
+  H.style.setProperty('--rot', rot + 'deg');
+  H.style.setProperty('--sw', innerHeight + 'px');
+  H.style.setProperty('--sh', innerWidth + 'px');
+}
+function lockPortrait() { try { screen.orientation?.lock?.('portrait').catch(() => {}); } catch { /* 不支援 */ } }
+addEventListener('resize', keepPortrait);
+screen.orientation?.addEventListener?.('change', keepPortrait);
+addEventListener('orientationchange', () => setTimeout(keepPortrait, 50));
+keepPortrait();
+
 /* ================= UI 基礎 ================= */
 let view = S.profile ? 'home' : 'onboard';
 const app = $('#app');
@@ -367,15 +389,20 @@ function confetti(n = 40) {
     el.style.left = Math.random() * 100 + 'vw';
     el.style.animationDuration = 1.8 + Math.random() * 1.8 + 's';
     el.style.animationDelay = Math.random() * 0.6 + 's';
-    document.body.appendChild(el);
+    $('#shell').appendChild(el);
     setTimeout(() => el.remove(), 4500);
   }
 }
 
+let shownView = null;
 function render() {
+  app.classList.toggle('full', view === 'workout');
+  // 底部選單放在捲動區外面：iOS 上捲動容器裡的 fixed 元素，點擊位置會對不準、要點兩下
+  $('#navbar').innerHTML = TABS.some(t => t[0] === view) ? tabs() : '';
+  if (view !== shownView) { shownView = view; app.scrollTop = 0; } // 換頁從最上面開始
   if (view === 'workout') return renderWorkout();
   const v = { onboard: vOnboard, home: vHome, pet: vPet, league: vLeague, friends: vFriends, shop: vShop, me: vMe, finish: vFinish }[view] || vHome;
-  app.innerHTML = v() + (TABS.some(t => t[0] === view) ? tabs() : '');
+  app.innerHTML = v();
   afterRender[view]?.();
 }
 const TABS = [['home', '🏠', '今天'], ['pet', '🐣', '麻吉'], ['league', '🏆', '聯賽'], ['friends', '👥', '好友'], ['shop', '💎', '商店'], ['me', '👤', '我的']];
@@ -434,6 +461,7 @@ function vHome() {
     <button class="btn ${doneToday() ? 'blue' : ''}" data-act="start">${doneToday() ? '再練一次（多拿經驗）' : '開始今天的訓練'}</button>
     ${doneToday() ? '' : `<div class="center"><button class="link" data-act="start-mini">今天真的沒力？做 3 分鐘急救版保住連勝</button></div>`}
   </div>
+  ${card333(today)}
   ${onlineHomeBottom()}
   <div class="card">
     <div class="row between"><h3>這週</h3><span class="small mute">最佳連勝 ${S.bestStreak} 天</span></div>
@@ -447,6 +475,23 @@ function vHome() {
   <div class="card">
     <div class="row"><div style="font-size:40px">🧊</div><div class="grow"><b>連勝凍結</b><div class="small mute">哪天真的沒辦法，自動幫你保住連勝（最多 2 個）</div></div>
     <button class="btn small blue" data-act="buy-freeze" ${S.freezes >= 2 ? 'disabled' : ''}>💎 100</button></div>
+  </div>`;
+}
+// 每週 333：本週練滿 30 分鐘的天數
+function dots333(p) {
+  return `<div class="dots333">${Array.from({ length: Math.max(GOAL_DAYS, p.done) }, (_, i) => `<i class="${i < p.done ? 'on' : ''}">${i < p.done ? '✅' : ''}</i>`).join('')}</div>`;
+}
+function card333(today) {
+  const p = weekProgress(S.history, today);
+  const lv = S.profile?.difficulty || 1;
+  const short = estMinutes(todayPlan()) < GOAL_MIN && p.state !== 'done';
+  const hot = ['must', 'tight', 'lost'].includes(p.state) && !p.todayOk;
+  return `<div class="card w333 ${hot ? 'hot' : ''}" id="w333">
+    <div class="row between"><h3>每週 333</h3><span class="tag ${p.state === 'done' ? 'g' : 'o'}">${Math.min(p.done, GOAL_DAYS)} / ${GOAL_DAYS} 天</span></div>
+    ${dots333(p)}
+    <p class="small"><b>${esc(weekLine(p))}</b></p>
+    <p class="small mute">每週 3 天、每次 30 分鐘、心跳 130。這週（一～日）已經 ${p.done} 天。</p>
+    ${short ? `<p class="small mute">⚠️ 現在是「${LEVELS[lv].name}」，一次大約 ${estMinutes(todayPlan())} 分鐘，算不到 333。<button class="link" data-act="tab" data-v="me">去設定換成普通以上</button></p>` : ''}
   </div>`;
 }
 function modeLabel(e) {
@@ -598,7 +643,8 @@ function vFinish() {
     <h1>${r.mini ? '急救成功！' : '訓練完成！'}</h1>
     <p class="mute">${esc(r.line)}</p>
     ${r.streakUp ? `<div class="flame">🔥</div><h2>${S.streak} 天連勝！</h2>` : ''}
-    ${r.minutes ? `<p class="small mute">⏱ 這次練了 ${r.minutes} 分鐘${r.minutes >= 30 ? '・達到運動 333 的 30 分鐘 ✅' : ''}</p>` : ''}
+    ${r.minutes ? `<p class="small mute">⏱ 這次練了 ${r.minutes} 分鐘${r.minutes >= GOAL_MIN ? '・滿 30 分鐘 ✅' : ''}</p>` : ''}
+    ${r.week ? `<div class="card w333 ${r.week.state === 'done' ? 'hot' : ''}"><b>${r.week.state === 'done' && r.week.done === GOAL_DAYS ? '🎉 本週 333 達成！' : `本週 333：第 ${r.week.done} 天`}</b>${dots333(r.week)}</div>` : ''}
     <div class="xp">
       <div><small>經驗值</small>+${r.xp}</div>
       <div class="b"><small>寶石</small>💎 +${r.gems}</div>
@@ -625,9 +671,12 @@ async function startWorkout(mini = false) {
   if (needsMotion) motionOk = await askMotionPermission();
   const steps = [];
   plan.forEach(p => { for (let s = 1; s <= p.sets; s++) steps.push({ ...p, set: s }); });
-  W = { mini, steps, i: 0, phase: 'countdown', count: 0, reps: {}, secs: {}, start: Date.now(), motionOk, t: 0, timer: null, det: null, lastRepAt: 0, lastNag: 0, locked: false, level: 0 };
+  W = { mini, steps, i: 0, phase: 'countdown', count: 0, reps: {}, secs: {}, start: Date.now(), est: estSeconds(plan), motionOk, t: 0, timer: null, det: null, lastRepAt: 0, lastNag: 0, locked: false, level: 0 };
   view = 'workout';
   keepAwake(true);
+  lockPortrait();
+  // Android 返回鍵／返回手勢：不要直接離開，先問要不要放棄
+  if (!history.state?.wk) history.pushState({ wk: 1 }, '');
   if (needsMotion && !motionOk) toast('拿不到動作感測器，改用手動點擊計數', 3000);
   beginStep();
 }
@@ -789,8 +838,12 @@ function finishWorkout(partial = false) {
   let streakUp = false, bonus = '';
   const h = S.history[today] ||= { xp: 0, reps: {}, sessions: 0 };
   for (const [k, v] of Object.entries(W.reps)) h.reps[k] = (h.reps[k] || 0) + v;
+  const minutes = creditMinutes(Date.now() - W.start, W.est);
+  const weekBefore = weekProgress(S.history, today).done;
   if (!partial) {
     h.sessions = (h.sessions || 0) + 1;
+    h.minutes = (h.minutes || 0) + minutes;
+    if (minutes >= GOAL_MIN) h.long = (h.long || 0) + 1;
     const hr = new Date().getHours();
     if (hr < 8) h.early = (h.early || 0) + 1;
     if (hr >= 22) h.night = (h.night || 0) + 1;
@@ -815,16 +868,17 @@ function finishWorkout(partial = false) {
   const newBadges = S.account ? [] : localBadges();
   const petOut = !S.account && !partial ? localWorkoutPets(W.reps, W.mini) : { drops: null, petBack: false };
   save();
-  const payload = { today, hour: new Date().getHours(), reps: W.reps, mini: W.mini, partial };
+  const payload = { today, hour: new Date().getHours(), reps: W.reps, mini: W.mini, partial, minutes };
   if (partial) {
-    W = null; view = 'home'; render();
+    W = null; dropWorkoutHistory(); view = 'home'; render();
     toast('今天的連勝沒有算喔 😢', 3000);
     submitWorkout(payload).then(() => render());
     return;
   }
-  lastResult = { minutes: Math.max(1, Math.round((Date.now() - W.start) / 60000)), drops: petOut.drops, petBack: petOut.petBack, xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini, badges: newBadges,
+  const wk = weekProgress(S.history, today);
+  lastResult = { minutes: Math.max(1, minutes), week: wk.done > weekBefore ? wk : null, drops: petOut.drops, petBack: petOut.petBack, xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini, badges: newBadges,
     line: pick(['今天的你，打敗了昨天的你。', '脂肪：我會記住這一天的。', '明天也要來喔，我會想你的。', '你看，其實沒有那麼難嘛！']) };
-  W = null; view = 'finish'; render();
+  W = null; dropWorkoutHistory(); view = 'finish'; render();
   submitWorkout(payload).then(r => {
     if (!r) return;
     Object.assign(lastResult, { xp: r.result.xp, gems: r.result.gems, bonus: r.result.bonus || lastResult.bonus, boosted: r.result.boosted, friendStreaks: r.result.friendStreaks, badges: r.badges || [], drops: r.drops, petBack: r.petBack });
@@ -858,6 +912,7 @@ function ringSVG(frac, color = '#58cc02') {
 }
 function renderWorkout() {
   if (!W) return;
+  app.classList.add('full'); app.scrollTop = 0;
   const s = step(), e = ex(), mode = effectiveMode();
   const progress = (W.i + (W.phase === 'rest' ? 0 : W.count / s.target)) / W.steps.length;
   let main = '';
@@ -945,7 +1000,7 @@ function bindWorkoutInputs() {
 
 /* ================= 事件 ================= */
 const actions = {
-  tab: el => { view = el.dataset.v; if (view === 'pet') petCache = null; /* 進麻吉分頁一定拿最新的 */ render(); scrollTo(0, 0); },
+  tab: el => { view = el.dataset.v; if (view === 'pet') petCache = null; /* 進麻吉分頁一定拿最新的 */ render(); app.scrollTop = 0; },
   home: () => { view = 'home'; render(); },
   start: () => startWorkout(false),
   'start-mini': () => startWorkout(true),
@@ -1007,7 +1062,7 @@ const actions = {
   },
   'reset-confirm': () => { localStorage.removeItem(KEY); location.reload(); },
 };
-app.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el) actions[el.dataset.act]?.(el, e); });
+for (const root of [app, $('#navbar')]) root.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el) actions[el.dataset.act]?.(el, e); });
 $('#modal').addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   actions[el.dataset.act]?.(el, e);
@@ -1522,7 +1577,10 @@ async function mergeHistory() {
     let changed = false;
     for (const [d, h] of Object.entries(r.days)) {
       const cur = S.history[d] || {};
-      if ((cur.sessions || 0) < h.sessions) { S.history[d] = { ...cur, sessions: h.sessions, xp: Math.max(cur.xp || 0, h.xp) }; changed = true; }
+      if ((cur.sessions || 0) < h.sessions || (cur.long || 0) < (h.long || 0)) {
+        S.history[d] = { ...cur, sessions: Math.max(cur.sessions || 0, h.sessions), xp: Math.max(cur.xp || 0, h.xp), long: Math.max(cur.long || 0, h.long || 0), minutes: Math.max(cur.minutes || 0, h.minutes || 0) };
+        changed = true;
+      }
     }
     for (const w of r.weights) {
       const cur = S.weights.find(x => x.date === w.date);
@@ -1532,6 +1590,7 @@ async function mergeHistory() {
     if (changed) {
       S.weights.sort((a, b) => a.date.localeCompare(b.date)); save();
       if (view === 'me' && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) render();
+      else if (view === 'home') { const el = $('#w333'); if (el) el.outerHTML = card333(dstr()); }
     }
   } catch { /* 離線 */ }
 }
@@ -1720,7 +1779,7 @@ Object.assign(actions, {
 
 const afterRender = {
   onboard: () => mountGoogle('gbtn-onb'),
-  home: () => { loadQuests(); if (S.account && !petsNow()) loadPets().then(() => { const el = $('#pethome'); if (el && view === 'home') el.innerHTML = petHomeCard(); }); },
+  home: () => { loadQuests(); if (S.account && !mergeHistory.done) { mergeHistory.done = true; mergeHistory(); } if (S.account && !petsNow()) loadPets().then(() => { const el = $('#pethome'); if (el && view === 'home') el.innerHTML = petHomeCard(); }); },
   league: () => (S.account ? loadLeague() : mountGoogle('gbtn-wall')),
   friends: () => (S.account ? loadFriends() : mountGoogle('gbtn-wall')),
   shop: () => (S.account ? loadShop() : mountGoogle('gbtn-wall')),
@@ -1888,6 +1947,12 @@ function downloadICS() {
   a.download = 'machi-reminder.ics'; a.click();
   toast('打開下載的檔案，加入行事曆就完成了');
 }
+
+addEventListener('popstate', () => {
+  if (W && view === 'workout') { history.pushState({ wk: 1 }, ''); if (!$('#modal').innerHTML) quitWorkout(); }
+});
+// 訓練結束後把多推的那一頁拿掉，返回鍵才不用按兩次
+function dropWorkoutHistory() { if (history.state?.wk) history.back(); }
 
 // 偷偷離開時的情勒
 const baseTitle = document.title;

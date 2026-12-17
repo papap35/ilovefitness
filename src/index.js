@@ -12,6 +12,7 @@ import { sendReminders } from './reminders.js';
 import { checkAchievements, badgeWall } from './achievements.js';
 import { normalizeImport } from './health.js';
 import { SPECIES, FOODS, SHARDS_PER_EGG, MAX_PETS, newPet, feed, onWorkout, dropsFor, addItems, hatchSpecies, petStatus, petLook } from '../public/pets.js';
+import { GOAL_MIN, MAX_MINUTES } from '../public/week.js';
 
 // 推播（不等它送完，用 waitUntil 在背景跑）
 const notify = (ctx, env, uid, msg, category = 'social') =>
@@ -198,7 +199,8 @@ route('POST', '/api/me/import', async ({ env, uid, body }) => {
     if (!DATE_RE.test(date) || !h?.sessions) continue;
     const reps = {}; let total = 0;
     for (const [k, v] of Object.entries(h.reps || {})) if (EXERCISES.includes(k)) { reps[k] = clamp(int(v), 0, 2000); total += reps[k]; }
-    extra.push(env.DB.prepare('INSERT INTO workouts (user_id, date, hour, reps, total, mini, xp, created_at) VALUES (?, ?, 12, ?, ?, 0, 0, ?)').bind(uid, date, JSON.stringify(reps), total, Date.now()));
+    // 訪客時滿 30 分鐘的那天，帶上來也算進每週 333
+    extra.push(env.DB.prepare('INSERT INTO workouts (user_id, date, hour, reps, total, mini, xp, minutes, created_at) VALUES (?, ?, 12, ?, ?, 0, 0, ?, ?)').bind(uid, date, JSON.stringify(reps), total, h.long > 0 ? GOAL_MIN : 0, Date.now()));
   }
   await saveUser(env.DB, u, ch, extra);
   return { imported: true, user: publicUser(u, today) };
@@ -235,6 +237,8 @@ route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
     reps[k] = clamp(int(v), 0, 400); total += reps[k];
   }
   const partial = !!body.partial, mini = !!body.mini;
+  // 急救版最多 3 分鐘左右，不可能滿 30 分鐘
+  const minutes = clamp(int(body.minutes), 0, mini ? 10 : MAX_MINUTES);
   const { u, event } = await loadReconciled(db, uid, today);
   const { n: sessionsToday } = await db.prepare('SELECT COUNT(*) AS n FROM workouts WHERE user_id = ? AND date = ? AND mini != ?').bind(uid, today, PARTIAL).first();
   const lastDoneBefore = u.last_done;
@@ -247,8 +251,8 @@ route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
   if (ai >= 0 && !partial) { const w = onWorkout(P.list[ai], reps, today, u.last_done); P.list[ai] = w.pet; petBack = w.back; }
   Object.assign(r.ch, { inventory: addItems(u.inventory, drops), pets: P });
   r.ch.cosmetics = withLook(u, P, today, partial ? u.last_done : today);
-  const extra = [db.prepare('INSERT INTO workouts (user_id, date, hour, reps, total, mini, xp, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(uid, today, hour, JSON.stringify(reps), total, partial ? PARTIAL : mini ? 1 : 0, r.xp, Date.now())];
+  const extra = [db.prepare('INSERT INTO workouts (user_id, date, hour, reps, total, mini, xp, minutes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(uid, today, hour, JSON.stringify(reps), total, partial ? PARTIAL : mini ? 1 : 0, r.xp, minutes, Date.now())];
   if (r.gems) extra.push(ledger(db, uid, r.gems, r.bonus ? 'workout+milestone' : 'workout'));
   await saveUser(db, u, r.ch, extra);
   await addLeagueXp(db, u, r.xp, Date.now(), offset(env));
@@ -285,8 +289,9 @@ async function onFirstWorkoutOfDay(env, ctx, u, today) {
 route('GET', '/api/history', async ({ env, uid, url }) => {
   const today = checkToday(url.searchParams.get('today'));
   const from = addDays(today, -clamp(int(url.searchParams.get('days'), 35), 1, 400));
-  const { results } = await env.DB.prepare(`SELECT date, SUM(CASE WHEN mini != ? THEN 1 ELSE 0 END) AS sessions, SUM(total) AS total, SUM(xp) AS xp
-    FROM workouts WHERE user_id = ? AND date >= ? GROUP BY date`).bind(PARTIAL, uid, from).all();
+  const { results } = await env.DB.prepare(`SELECT date, SUM(CASE WHEN mini != ? THEN 1 ELSE 0 END) AS sessions, SUM(total) AS total, SUM(xp) AS xp,
+    SUM(CASE WHEN mini != ? AND minutes >= ? THEN 1 ELSE 0 END) AS long, SUM(minutes) AS minutes
+    FROM workouts WHERE user_id = ? AND date >= ? GROUP BY date`).bind(PARTIAL, PARTIAL, GOAL_MIN, uid, from).all();
   const totals = await env.DB.prepare('SELECT COUNT(*) AS sessions, COALESCE(SUM(total),0) AS reps FROM workouts WHERE user_id = ? AND mini != ?').bind(uid, PARTIAL).first();
   const w = await env.DB.prepare('SELECT date, kg, body_fat AS bodyFat, source FROM weights WHERE user_id = ? ORDER BY date DESC LIMIT 120').bind(uid).all();
   return { days: Object.fromEntries(results.map(r => [r.date, r])), totals, weights: w.results.reverse() };
