@@ -96,6 +96,8 @@ export async function expectNoLayoutBreak(page, label) {
     const layer = el => { for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') return e; return document.body; };
 
     if (document.documentElement.scrollWidth > vw + 1) out.push(`水平捲軸：頁面寬 ${document.documentElement.scrollWidth} > 畫面 ${vw}`);
+    const appEl = document.getElementById('app');
+    if (appEl && appEl.scrollWidth > appEl.clientWidth + 1) out.push(`水平捲軸：#app 寬 ${appEl.scrollWidth} > ${appEl.clientWidth}`);
 
     const all = [...document.querySelectorAll('body *')].filter(el => !ignored(el) && visible(el));
     for (const el of all) {
@@ -140,6 +142,10 @@ export async function expectNoLayoutBreak(page, label) {
     }
     return [...new Set(out)];
   });
-  await test.info().attach(`${label}.png`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  // 頁面是在 #app 裡面捲的，截整頁前先暫時改回整頁捲動
+  const full = await page.evaluate(() => { const f = !document.getElementById('app')?.classList.contains('full') && !document.querySelector('.mback'); if (f) document.documentElement.classList.add('capture'); return f; });
+  const shot = await page.screenshot({ fullPage: full });
+  await page.evaluate(() => document.documentElement.classList.remove('capture'));
+  await test.info().attach(`${label}.png`, { body: shot, contentType: 'image/png' });
   expect(issues, `「${label}」跑版了：\n${issues.join('\n')}`).toEqual([]);
 }

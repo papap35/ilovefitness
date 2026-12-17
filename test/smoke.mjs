@@ -136,6 +136,15 @@ ok((await A.call('PATCH', '/api/me', { profile: { difficulty: 9 } })).user.profi
 const big = await A.call('POST', '/api/workouts', { today, hour: 21, reps: { squat: 120, jack: 200, situp: 120, plank: 250, lunge: 90, pushup: 60, warm: 300 } });
 ok(big.user && JSON.stringify(big.result) && true, `魔王等級的大量次數可以送出（暖身這類未知動作會被忽略）`);
 
+// 每週 333：記下分鐘數，滿 30 分鐘、非急救、非放棄才算
+const longBefore = (await A.call('GET', `/api/history?today=${today}`)).days[today].long;
+ok(longBefore === 0, `沒帶分鐘數的訓練不算 333（${longBefore}）`);
+await A.call('POST', '/api/workouts', { today, hour: 21, reps: { squat: 10 }, minutes: 999, mini: true });
+await A.call('POST', '/api/workouts', { today, hour: 21, reps: { squat: 10 }, minutes: 45, partial: true });
+await A.call('POST', '/api/workouts', { today, hour: 21, reps: { squat: 10 }, minutes: 35 });
+const d333 = (await A.call('GET', `/api/history?today=${today}`)).days[today];
+ok(d333.long === 1 && d333.minutes === 35 + 10 + 45, `只有 35 分鐘那次算 333，急救版的 999 分被夾到 10（long=${d333.long} minutes=${d333.minutes}）`);
+
 // 刪帳號
 await B.call('DELETE', '/api/me');
 ok((await A.call('GET', `/api/friends?today=${today}`)).friends.length === 0, '刪帳號後好友關係一起清掉');
