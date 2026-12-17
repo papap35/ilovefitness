@@ -2,7 +2,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 8788;
-// iPhone / iPad 的裝置設定預設是 WebKit，這裡統一用 Chromium 跑（CI 只裝 Chromium）
+// iPhone / iPad 的裝置設定預設是 WebKit；這些尺寸用 Chromium 跑，另外有一個真的 WebKit 專案（只在 CI）
 const chromium = d => ({ ...d, defaultBrowserType: 'chromium' });
 
 export default defineConfig({
@@ -28,6 +28,8 @@ export default defineConfig({
     { name: 'pixel-7', use: devices['Pixel 7'] },
     { name: 'iphone-se', use: chromium(devices['iPhone SE']) },
     { name: 'small-320', use: { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
+    // 真的 iPhone Safari 引擎（WebKit）：表單欄位、捲動這類只有 iPhone 才會出的跑版。本機沒裝 WebKit 時設 E2E_WEBKIT=0 跳過
+    ...(process.env.E2E_WEBKIT !== '0' && (process.env.CI || process.env.E2E_WEBKIT === '1') ? [{ name: 'iphone-14-safari', use: devices['iPhone 14'] }] : []),
   ],
   webServer: {
     // 每次用全新的本機資料庫；Worker 會自己套 migrations

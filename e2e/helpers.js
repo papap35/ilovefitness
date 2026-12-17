@@ -29,7 +29,17 @@ export async function prepare(page, state) {
     localStorage.setItem('ilf-hide-push', '1');
     // 不真的出聲，只記下要講的話給測試檢查
     window.__said = [];
-    if (window.speechSynthesis) window.speechSynthesis.speak = u => { if (u.text.trim()) window.__said.push({ text: u.text, lang: u.lang, pitch: u.pitch, rate: u.rate }); };
+    // 不用瀏覽器真的語音引擎（各家內建聲音、行為都不同，Linux WebKit 更是怪），整個換成假的：
+    // 沒有系統聲音、speak 只記下要講的話，Chromium 和 iPhone Safari（WebKit）結果一致
+    class FakeUtterance { constructor(t = '') { Object.assign(this, { text: t, lang: '', voice: null, pitch: 1, rate: 1, volume: 1 }); } }
+    const fake = {
+      speaking: false, pending: false, paused: false, onvoiceschanged: null,
+      speak: u => { if (u.text.trim()) window.__said.push({ text: u.text, lang: u.lang, pitch: u.pitch, rate: u.rate }); },
+      cancel() {}, pause() {}, resume() {}, getVoices: () => [], addEventListener() {}, removeEventListener() {},
+    };
+    for (const [k, v] of [['speechSynthesis', fake], ['SpeechSynthesisUtterance', FakeUtterance]]) {
+      try { Object.defineProperty(window, k, { value: v, configurable: true, writable: true }); } catch { window[k] = v; }
+    }
   }, state ?? null);
 }
 
@@ -114,6 +124,13 @@ export async function expectNoLayoutBreak(page, label) {
         const h = Math.min(A.r.bottom, B.r.bottom) - Math.max(A.r.top, B.r.top);
         if (w > 3 && h > 3) out.push(`重疊：${desc(A.e)} 和 ${desc(B.e)}（${Math.round(w)}×${Math.round(h)}）`);
       }
+    }
+    // 輸入框不能超出所在的卡片（iPhone Safari 的時間欄位常常會）
+    for (const el of all.filter(e => e.matches('input:not([type=radio]):not([type=checkbox]):not([type=hidden]), select, textarea'))) {
+      const box = el.parentElement.getBoundingClientRect(), ps = getComputedStyle(el.parentElement), r = el.getBoundingClientRect();
+      const inner = { l: box.left + parseFloat(ps.paddingLeft) + parseFloat(ps.borderLeftWidth), r: box.right - parseFloat(ps.paddingRight) - parseFloat(ps.borderRightWidth) };
+      if (r.left < inner.l - 2 || r.right > inner.r + 2) out.push(`輸入框超出外框：${desc(el)} x=${Math.round(r.left)}..${Math.round(r.right)}，外框 ${Math.round(inner.l)}..${Math.round(inner.r)}`);
+      if (el.matches('input:not([type=range]), select') && r.height < 40) out.push(`輸入框太扁：${desc(el)} 高 ${Math.round(r.height)}`);
     }
     // 彈出視窗
     const sheet = document.querySelector('.msheet');

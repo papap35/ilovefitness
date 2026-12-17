@@ -1,7 +1,7 @@
 // 麻吉健身 Service Worker：離線快取 + 背景提醒
-const VERSION = 'ilf-v7';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'badges.js', 'coach.js', 'pets.js', 'manifest.webmanifest',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'ilf-v9';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'badges.js', 'coach.js', 'pets.js', 'plan.js', 'manifest.webmanifest',
+  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

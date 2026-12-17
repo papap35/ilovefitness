@@ -159,7 +159,7 @@ route('PATCH', '/api/me', async ({ env, uid, body }) => {
     if (p.height != null) cur.height = clamp(+p.height || 0, 0, 260) || null;
     if (p.goal != null) cur.goal = clamp(+p.goal || 0, 0, 400) || null;
     if (p.weight != null) cur.weight = clamp(+p.weight || 0, 0, 400) || null;
-    if (p.difficulty != null) cur.difficulty = clamp(int(p.difficulty, 1), 1, 3);
+    if (p.difficulty != null) cur.difficulty = clamp(int(p.difficulty, 1), 1, 5); // 1 輕鬆 2 普通 3 地獄 4 認真 5 魔王
     if (p.reminder != null && /^\d{2}:\d{2}$/.test(p.reminder)) cur.reminder = p.reminder;
     ch.profile = cur;
   }
@@ -186,7 +186,7 @@ route('POST', '/api/me/import', async ({ env, uid, body }) => {
   };
   if (s.profile && typeof s.profile === 'object') {
     const p = s.profile;
-    ch.profile = { height: +p.height || null, goal: +p.goal || null, weight: +p.weight || null, difficulty: clamp(int(p.difficulty, 1), 1, 3), reminder: /^\d{2}:\d{2}$/.test(p.reminder) ? p.reminder : '20:00' };
+    ch.profile = { height: +p.height || null, goal: +p.goal || null, weight: +p.weight || null, difficulty: clamp(int(p.difficulty, 1), 1, 5), reminder: /^\d{2}:\d{2}$/.test(p.reminder) ? p.reminder : '20:00' };
     if (p.name && u.name === '健身新手') ch.name = String(p.name).slice(0, 20);
   }
   const extra = [];
@@ -232,7 +232,7 @@ route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
   const reps = {}; let total = 0;
   for (const [k, v] of Object.entries(body.reps || {})) {
     if (!EXERCISES.includes(k)) continue;
-    reps[k] = clamp(int(v), 0, 300); total += reps[k];
+    reps[k] = clamp(int(v), 0, 400); total += reps[k];
   }
   const partial = !!body.partial, mini = !!body.mini;
   const { u, event } = await loadReconciled(db, uid, today);

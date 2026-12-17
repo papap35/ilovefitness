@@ -3,6 +3,7 @@
 import { api, config, renderGoogleButton } from './api.js';
 import { evaluate, progress, badgeInfo, BADGES, TIER_NAMES } from './badges.js';
 import { SPECIES, RARITY, STAGES, BRANCHES, FOODS, SHARD, SHARDS_PER_EGG, MAX_PETS, PET_LINES, newPet, feed, onWorkout, dropsFor, addItems, hatchSpecies, petStatus, petLook } from './pets.js';
+import { EX, LEVELS, LEVEL_ORDER, levelInfo, planFor, estSeconds, countdownFor } from './plan.js';
 import { LANGS, PERSONAS, coachLine, exName, unitOf, langOf, pickVoice, voicesFor, voiceQuality } from './coach.js';
 
 /* ================= 工具 ================= */
@@ -74,46 +75,9 @@ function reconcile() {
   save();
 }
 
-/* ================= 動作資料 ================= */
-// mode: motion=口袋偵測上下動作, tilt=手機貼胸口偵測傾角, touch=鼻子碰螢幕, timer=計時
-const EX = {
-  squat:  { name: '深蹲', ico: '🦵', mode: 'motion', base: 10, step: 4, gap: 900, thr: 1.6,
-            how: '手機放褲子前口袋，或雙手握在胸前', form: '屁股往後坐、背打直，蹲到大腿和地面平行再站起來' },
-  jack:   { name: '開合跳', ico: '⭐', mode: 'motion', base: 16, step: 6, gap: 420, thr: 3.2,
-            how: '手機放口袋或握在手上', form: '跳開時手舉過頭，跳回時手放下' },
-  lunge:  { name: '弓箭步', ico: '🚶', mode: 'motion', base: 8, step: 3, gap: 1000, thr: 1.4,
-            how: '手機放褲子口袋，左右腳各算一下', form: '前腳膝蓋 90 度，後腳膝蓋接近地面' },
-  knee:   { name: '原地高抬腿', ico: '🏃', mode: 'motion', base: 20, step: 8, gap: 260, thr: 2.6,
-            how: '手機放褲子口袋，每抬一腳算一下', form: '膝蓋抬到腰的高度，手跟著擺' },
-  situp:  { name: '捲腹', ico: '🧘', mode: 'tilt', base: 10, step: 4, gap: 700,
-            how: '躺下，手機螢幕朝上平貼在胸口抱好', form: '用腹部力量把上背捲起來，不要用脖子拉' },
-  pushup: { name: '伏地挺身', ico: '💪', mode: 'touch', base: 5, step: 3, gap: 450,
-            how: '手機放在地上、臉的正下方，每次下去用鼻子或下巴碰一下螢幕', form: '身體一直線，太難就跪姿也可以' },
-  plank:  { name: '棒式', ico: '🧱', mode: 'timer', base: 20, step: 10, unit: '秒',
-            how: '手機放在地上看得到的地方，身體晃太大麻吉會發現', form: '手肘在肩膀正下方，肚子收緊，屁股不要翹' },
-};
-const ROT = [
-  ['squat', 'pushup', 'plank'],
-  ['jack', 'situp', 'lunge'],
-  ['squat', 'knee', 'situp'],
-  ['lunge', 'pushup', 'plank'],
-  ['jack', 'squat', 'situp'],
-  ['knee', 'pushup', 'lunge'],
-  ['squat', 'situp', 'plank'],
-];
-const DIFF = [null, { name: '輕鬆', sets: 2, rest: 40 }, { name: '普通', sets: 3, rest: 35 }, { name: '地獄', sets: 3, rest: 25 }];
-
-function planFor(date = dstr(), mini = false) {
-  const d = S.profile?.difficulty || 1;
-  const lv = levelOf(S.xp);
-  const ids = ROT[Math.abs(diffDays('2026-01-04', date)) % ROT.length];
-  return (mini ? ids.slice(0, 2) : ids).map(id => {
-    const e = EX[id];
-    let n = (e.base + e.step * (d - 1)) * (1 + 0.04 * Math.min(lv - 1, 25));
-    if (mini) n *= 0.6;
-    return { id, sets: mini ? 1 : DIFF[d].sets, target: Math.max(3, Math.round(n)) };
-  });
-}
+/* ================= 課表 ================= */
+// 動作資料、5 個難度、課表產生都在 plan.js
+const todayPlan = (date = dstr(), mini = false) => planFor(date, S.profile?.difficulty || 1, levelOf(S.xp), mini);
 
 /* ================= 情勒文案 ================= */
 const LINES = {
@@ -441,9 +405,10 @@ function vOnboard() {
     <div class="grow"><label class="f">體重 (kg)</label><input name="weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" placeholder="85"></div></div>
     <label class="f">目標體重 (kg)</label><input name="goal" type="number" inputmode="decimal" step="0.1" min="30" max="300" placeholder="70">
     <label class="f">強度</label>
-    <div class="seg">${[1, 2, 3].map(d => `<label><input type="radio" name="difficulty" value="${d}" ${d === 1 ? 'checked' : ''}>${['', '🙂 輕鬆', '😤 普通', '🔥 地獄'][d]}</label>`).join('')}</div>
+    <div class="seg levels">${LEVEL_ORDER.map(d => `<label><input type="radio" name="difficulty" value="${d}" ${1 == d ? 'checked' : ''}><i>${LEVELS[d].ico}</i>${LEVELS[d].name}</label>`).join('')}</div>
+    <p class="small mute" id="lvnote">${esc(levelInfo(1).desc)}</p>
     <label class="f">每天幾點提醒你？</label><input name="reminder" type="time" value="20:00">
-    <p class="small mute">每天大約 8–15 分鐘。手機帶在身上，麻吉會自己幫你數次數、用語音陪你練。</p>
+    <p class="small mute">輕鬆約 15 分鐘，普通約 30 分鐘（運動 333），之後隨時可以改。手機帶在身上，麻吉會自己幫你數次數、用語音陪你練。</p>
     <button class="btn">開始被麻吉盯</button>
   </form>
   <div class="card center"><p class="small mute">已經有帳號？換手機也能接著練</p><div class="gbtn" id="gbtn-onb"></div></div>`;
@@ -452,7 +417,7 @@ function vOnboard() {
 /* ---------- 首頁 ---------- */
 function vHome() {
   const m = currentMood();
-  const plan = planFor();
+  const plan = todayPlan();
   const today = dstr();
   const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   const lv = levelOf(S.xp), cur = xpForLevel(lv), nxt = xpForLevel(lv + 1);
@@ -463,9 +428,9 @@ function vHome() {
   ${onlineHomeTop()}
   <div class="card ${doneToday() ? '' : 'hot'}">
     <div class="row between"><h2>今日訓練</h2>${doneToday() ? '<span class="tag g">✅ 已完成</span>' : `<span class="tag o">約 ${estMinutes(plan)} 分鐘</span>`}</div>
-    <ul class="plan">${plan.map(p => { const e = EX[p.id]; return `<li><span class="ico">${e.ico}</span>
-      <div class="grow">${e.name}<div class="how">${modeLabel(e)}</div></div>
-      <span>${p.sets} × ${p.target}${e.unit || ''}</span></li>`; }).join('')}</ul>
+    <ul class="plan">${plan.map(p => { const e = EX[p.id]; return `<li class="${p.kind}"><span class="ico">${e.ico}</span>
+      <div class="grow">${e.name}<div class="how">${e.free ? esc(e.how) : modeLabel(e)}</div></div>
+      <span>${p.kind === 'hiit' ? `${p.sets} 回合 × ${p.target}秒` : e.free ? `${Math.round(p.target / 60)} 分鐘` : `${p.sets} × ${p.target}${e.unit || ''}`}</span></li>`; }).join('')}</ul>
     <button class="btn ${doneToday() ? 'blue' : ''}" data-act="start">${doneToday() ? '再練一次（多拿經驗）' : '開始今天的訓練'}</button>
     ${doneToday() ? '' : `<div class="center"><button class="link" data-act="start-mini">今天真的沒力？做 3 分鐘急救版保住連勝</button></div>`}
   </div>
@@ -487,11 +452,7 @@ function vHome() {
 function modeLabel(e) {
   return { motion: '📱 口袋偵測', tilt: '📱 胸口偵測', touch: '👃 鼻子碰螢幕', timer: '⏱ 計時' }[e.mode] + '・' + e.how.split('，')[0];
 }
-function estMinutes(plan) {
-  const d = DIFF[S.profile?.difficulty || 1];
-  const sec = plan.reduce((s, p) => s + p.sets * ((EX[p.id].mode === 'timer' ? p.target : p.target * 2.5) + d.rest + 8), 0);
-  return Math.max(3, Math.round(sec / 60));
-}
+function estMinutes(plan) { return Math.max(3, Math.round(estSeconds(plan) / 60)); }
 
 /* ---------- 紀錄 ---------- */
 function vStats() {
@@ -565,7 +526,8 @@ function vSettings() {
     <div class="row"><div class="grow"><label class="f">身高 cm</label><input name="height" type="number" value="${esc(p.height)}"></div>
     <div class="grow"><label class="f">目標 kg</label><input name="goal" type="number" step="0.1" value="${esc(p.goal)}"></div></div>
     <label class="f">強度</label>
-    <div class="seg">${[1, 2, 3].map(d => `<label><input type="radio" name="difficulty" value="${d}" ${p.difficulty == d ? 'checked' : ''}>${DIFF[d].name}</label>`).join('')}</div>
+    <div class="seg levels">${LEVEL_ORDER.map(d => `<label><input type="radio" name="difficulty" value="${d}" ${(p.difficulty || 1) == d ? 'checked' : ''}><i>${LEVELS[d].ico}</i>${LEVELS[d].name}</label>`).join('')}</div>
+    <p class="small mute" id="lvnote">${esc(levelInfo((p.difficulty || 1)).desc)}</p>
     <label class="f">每日提醒時間</label><input name="reminder" type="time" value="${esc(p.reminder || '20:00')}">
     <button class="btn" style="margin-top:14px">儲存</button>
   </form>
@@ -636,6 +598,7 @@ function vFinish() {
     <h1>${r.mini ? '急救成功！' : '訓練完成！'}</h1>
     <p class="mute">${esc(r.line)}</p>
     ${r.streakUp ? `<div class="flame">🔥</div><h2>${S.streak} 天連勝！</h2>` : ''}
+    ${r.minutes ? `<p class="small mute">⏱ 這次練了 ${r.minutes} 分鐘${r.minutes >= 30 ? '・達到運動 333 的 30 分鐘 ✅' : ''}</p>` : ''}
     <div class="xp">
       <div><small>經驗值</small>+${r.xp}</div>
       <div class="b"><small>寶石</small>💎 +${r.gems}</div>
@@ -656,13 +619,13 @@ let W = null;
 async function startWorkout(mini = false) {
   // 權限/語音解鎖要在使用者點擊的當下做
   Voice.unlock(); beep(1, 1, 0.001);
-  const plan = planFor(dstr(), mini);
-  const needsMotion = plan.some(p => ['motion', 'tilt', 'timer'].includes(EX[p.id].mode));
+  const plan = todayPlan(dstr(), mini);
+  const needsMotion = plan.some(p => !EX[p.id].free && ['motion', 'tilt', 'timer'].includes(EX[p.id].mode));
   let motionOk = false;
   if (needsMotion) motionOk = await askMotionPermission();
   const steps = [];
   plan.forEach(p => { for (let s = 1; s <= p.sets; s++) steps.push({ ...p, set: s }); });
-  W = { mini, steps, i: 0, phase: 'countdown', count: 0, reps: {}, motionOk, t: 0, timer: null, det: null, lastRepAt: 0, lastNag: 0, locked: false, level: 0 };
+  W = { mini, steps, i: 0, phase: 'countdown', count: 0, reps: {}, secs: {}, start: Date.now(), motionOk, t: 0, timer: null, det: null, lastRepAt: 0, lastNag: 0, locked: false, level: 0 };
   view = 'workout';
   keepAwake(true);
   if (needsMotion && !motionOk) toast('拿不到動作感測器，改用手動點擊計數', 3000);
@@ -677,17 +640,20 @@ function beginStep() {
   const s = step(), e = ex();
   W.phase = 'countdown'; W.count = 0;
   const pocket = ['motion', 'tilt'].includes(effectiveMode());
-  W.t = pocket ? 7 : 4;
+  W.t = pocket ? 7 : Math.min(4, countdownFor(s, s.set));
   W.locked = false;
   renderWorkout();
-  const intro = W.i === 0 ? coachLine(vLang(), S.settings.persona, 'intro', { name: S.profile?.name || '' }) : '';
-  const stepLine = coachLine(vLang(), S.settings.persona, 'step', { n: W.i + 1, ...exVars(s.id, s.target) });
-  const how = s.set === 1 && vLang() === 'zh' ? e.how + '。' : '';
-  Voice.say([intro, stepLine + how, pocket ? coachLine(vLang(), S.settings.persona, 'pocket') : ''].filter(Boolean).join(' '), true);
+  const P = S.settings.persona, Lg = vLang();
+  const intro = W.i === 0 ? coachLine(Lg, P, 'intro', { name: S.profile?.name || '' }) : '';
+  // 暖身、間歇、收操有自己的開場白；間歇第 2 回合起只嗶聲倒數，不要一直講
+  const stepLine = e.free ? (s.set === 1 ? coachLine(Lg, P, s.kind, { sec: s.target, n: s.sets }) : '')
+    : coachLine(Lg, P, 'step', { n: W.mainNo = (W.mainNo || 0) + 1, ...exVars(s.id, s.target) });
+  const how = s.set === 1 && !e.free && Lg === 'zh' ? e.how + '。' : '';
+  Voice.say([intro, stepLine + how, pocket ? coachLine(Lg, P, 'pocket') : ''].filter(Boolean).join(' '), true);
   W.pbSaid = false;
   W.timer = setInterval(() => {
     W.t--;
-    if (W.t <= 3 && W.t > 0) { beep(660, 120); Voice.say(String(W.t), true); }
+    if (W.t <= 3 && W.t > 0) { beep(660, 120); if (!(s.kind === 'hiit' && s.set > 1)) Voice.say(String(W.t), true); }
     if (W.t <= 0) { startActive(); return; }
     patch();
   }, 1000);
@@ -702,8 +668,10 @@ function startActive() {
     W.t = s.target;
     W.timer = setInterval(() => {
       W.t--; W.count = s.target - W.t;
-      if (W.t === Math.floor(s.target / 2) && s.target >= 20) coach('plankHalf', {}, true, 0.5);
-      else if (W.t > 0 && W.t % 10 === 0) coach('plankLeft', { sec: W.t }, false, W.t <= 10 ? 1 : 0);
+      if (!e.free) {
+        if (W.t === Math.floor(s.target / 2) && s.target >= 20) coach('plankHalf', {}, true, 0.5);
+        else if (W.t > 0 && W.t % 10 === 0) coach('plankLeft', { sec: W.t }, false, W.t <= 10 ? 1 : 0);
+      } else if (s.kind !== 'hiit' && W.t > 0 && (W.t % 60 === 0 || W.t === 10)) coach('plankLeft', { sec: W.t });
       if (W.t <= 3 && W.t > 0) beep(660, 100);
       if (W.t <= 0) return completeSet();
       if (W.det && !W.det.gotData && Date.now() - W.activeAt > 3000) { W.det.stop(); W.det = null; }
@@ -712,7 +680,7 @@ function startActive() {
   } else {
     W.timer = setInterval(idleCheck, 1000);
   }
-  if (W.motionOk && ['motion', 'tilt', 'timer'].includes(e.mode)) {
+  if (W.motionOk && !e.free && ['motion', 'tilt', 'timer'].includes(e.mode)) {
     W.det = new RepDetector(e, () => addRep(), lv => { W.level = lv; patchMeter(); }, () => coach('wobble'));
     W.det.start();
   }
@@ -751,9 +719,10 @@ function addRep(n = 1) {
 function completeSet() {
   stopTimers();
   const s = step();
-  const done = ex().mode === 'timer' ? s.target : W.count;
-  W.reps[s.id] = (W.reps[s.id] || 0) + done;
+  const done = W.count;
   W.locked = false;
+  if (ex().free) return nextAfterFree(s, done);
+  W.reps[s.id] = (W.reps[s.id] || 0) + done;
   // 個人紀錄：一組做最多的次數（棒式是秒數）
   const rec = (S.records ||= {})[s.id] || { best: 0, last: 0 };
   const more = done - rec.best;
@@ -766,7 +735,7 @@ function completeSet() {
     if (record) W.lastRecord = coachLine(vLang(), S.settings.persona, 'record', { count: done, more, ...exVars(s.id, done) });
     return finishWorkout();
   }
-  const rest = DIFF[S.profile?.difficulty || 1].rest;
+  const rest = s.rest;
   W.phase = 'rest'; W.t = rest;
   if (record) { toast(`🏆 新紀錄！${EX[s.id].name}一組 ${done}${EX[s.id].unit || ' 下'}（+${more}）`, 3000); confetti(16); }
   Voice.say([record ? coachLine(vLang(), S.settings.persona, 'record', { count: done, more, ...exVars(s.id, done) }) : coachLine(vLang(), S.settings.persona, 'setDone'),
@@ -779,6 +748,32 @@ function completeSet() {
     if (W.t <= 0) return beginStep();
     patch();
   }, 1000);
+}
+/** 暖身、間歇、收操做完：記秒數，不算次數和紀錄；間歇的休息只嗶聲 */
+function nextAfterFree(s, done) {
+  W.secs[s.kind] = (W.secs[s.kind] || 0) + done;
+  W.i++;
+  if (W.i >= W.steps.length) return finishWorkout();
+  const nx = step();
+  if (s.kind === 'hiit' && nx.kind === 'hiit') { beep(523, 150); beep(392, 250); buzz([80, 40, 80]); }
+  else { buzz([100, 60, 100]); fanfare(); Voice.say(coachLine(vLang(), S.settings.persona, 'setDone'), true, 0.3); }
+  if (!s.rest) return beginStep();
+  W.phase = 'rest'; W.t = s.rest;
+  renderWorkout();
+  W.timer = setInterval(() => {
+    W.t--;
+    if (W.t <= 3 && W.t > 0) beep(660, 100);
+    if (W.t <= 0) return beginStep();
+    patch();
+  }, 1000);
+}
+/** 跳過剩下的暖身／間歇／收操 */
+function skipBlock() {
+  const kind = step().kind;
+  stopTimers();
+  while (W.i < W.steps.length && step().kind === kind) W.i++;
+  if (W.i >= W.steps.length) return finishWorkout();
+  beginStep();
 }
 function stopTimers() { clearInterval(W?.timer); W?.det?.stop(); if (W) W.det = null; }
 
@@ -827,7 +822,7 @@ function finishWorkout(partial = false) {
     submitWorkout(payload).then(() => render());
     return;
   }
-  lastResult = { drops: petOut.drops, petBack: petOut.petBack, xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini, badges: newBadges,
+  lastResult = { minutes: Math.max(1, Math.round((Date.now() - W.start) / 60000)), drops: petOut.drops, petBack: petOut.petBack, xp, gems, reps, streakUp, levelUp: levelOf(S.xp) > lvBefore, bonus, mini: W.mini, badges: newBadges,
     line: pick(['今天的你，打敗了昨天的你。', '脂肪：我會記住這一天的。', '明天也要來喔，我會想你的。', '你看，其實沒有那麼難嘛！']) };
   W = null; view = 'finish'; render();
   submitWorkout(payload).then(r => {
@@ -867,7 +862,7 @@ function renderWorkout() {
   const progress = (W.i + (W.phase === 'rest' ? 0 : W.count / s.target)) / W.steps.length;
   let main = '';
   if (W.phase === 'countdown') {
-    main = `<div class="setno">第 ${W.i + 1} / ${W.steps.length} 組・${e.name} 第 ${s.set} 組</div>
+    main = `<div class="setno">第 ${W.i + 1} / ${W.steps.length} 步・${e.name}${s.kind === 'hiit' ? ` 第 ${s.set} / ${s.sets} 回合` : e.free ? '' : ` 第 ${s.set} 組`}</div>
       <div class="exname">${e.ico} ${e.name} × ${s.target}${e.unit || ''}</div>
       <div class="big-count" id="num">${W.t}</div>
       <div class="tip">📱 ${esc(e.how)}</div><div class="tip">💡 ${esc(e.form)}</div>
@@ -881,7 +876,8 @@ function renderWorkout() {
         <div class="touchpad" id="pad"><div><div class="big-count" id="num">${W.count}</div><div>/ ${s.target}・鼻子碰這裡</div></div></div>`;
     } else {
       main = `<div class="exname">${e.ico} ${e.name}</div>${ring}
-        ${W.motionOk && e.mode !== 'touch' ? `<div class="meter"><i id="meter"></i></div><div class="small mute">${mode === 'timer' ? '晃動偵測中' : '動作感測中'}</div>` : ''}
+        ${W.motionOk && e.mode !== 'touch' && !e.free ? `<div class="meter"><i id="meter"></i></div><div class="small mute">${mode === 'timer' ? '晃動偵測中' : '動作感測中'}</div>` : ''}
+        ${e.free ? `<div class="tip">💡 ${esc(e.how)}</div><div class="tip small mute">${esc(e.form)}</div>` : ''}
         ${mode === 'manual' ? '<div class="tip">感測器不可用：每做一下按一次「+1」</div>' : ''}`;
     }
   } else if (W.phase === 'rest') {
@@ -894,7 +890,8 @@ function renderWorkout() {
   const ctl = W.phase === 'active' && mode !== 'timer'
     ? `<div class="ctl"><button class="btn ghost" data-act="rep-minus" style="flex:1">−1</button><button class="btn" data-act="rep-plus" style="flex:2">+1</button>
        <button class="btn orange" data-act="set-done" style="flex:2">這組完成</button></div>`
-    : W.phase === 'active' ? `<button class="btn orange" data-act="set-done">提早結束這組</button>` : '';
+    : W.phase === 'active' ? (e.free ? `<button class="btn ghost" data-act="skip-block">${{ warm: '跳過暖身', hiit: '跳過剩下的間歇', cool: '跳過收操' }[s.kind]}</button>`
+      : `<button class="btn orange" data-act="set-done">提早結束這組</button>`) : '';
   const lock = W.locked && W.phase === 'active' ? `<div class="lock" id="lock">
       <div class="small">🔒 口袋模式・${e.name}</div>
       <div class="big-count" id="lnum">${W.count}</div><div>/ ${s.target}</div>
@@ -958,6 +955,7 @@ const actions = {
   'set-done': () => { if (W.count === 0 && ex().mode !== 'timer') { toast('一下都還沒做耶 🤨'); return; } completeSet(); },
   'rest-more': () => { W.t += 15; patch(); },
   'rest-skip': () => beginStep(),
+  'skip-block': () => skipBlock(),
   quit: () => quitWorkout(),
   'quit-confirm': () => { modal(''); finishWorkout(true); },
   mclose: () => modal(''),
@@ -1043,6 +1041,7 @@ app.addEventListener('change', async e => {
     catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
     return;
   }
+  if (e.target.name === 'difficulty') { const n = $('#lvnote'); if (n) n.textContent = levelInfo(+e.target.value).desc; return; }
   const vk = e.target.dataset.voice;
   if (vk) {
     const st = S.settings, v = e.target.value;

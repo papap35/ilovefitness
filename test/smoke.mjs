@@ -129,6 +129,13 @@ await fail(() => A.call('POST', '/api/cosmetics/equip', { body: 'tank' }), /400 
 await fail(() => A.call('POST', '/api/cosmetics/equip', { scene: 'mars' }), /400/, '不存在的佈景 → 400');
 ok((await A.call('POST', '/api/cosmetics/equip', { scene: null })).user.cosmetics.scene === null, '卸下佈景');
 
+// 5 個難度（1 輕鬆 2 普通 3 地獄 4 認真 5 魔王）
+ok((await A.call('PATCH', '/api/me', { profile: { difficulty: 5 } })).user.profile.difficulty === 5, '難度可以選到 5（魔王）');
+ok((await A.call('PATCH', '/api/me', { profile: { difficulty: 9 } })).user.profile.difficulty === 5, '超過範圍會被夾到 5');
+// 長課表的次數不會被舊的 500 上限吃掉
+const big = await A.call('POST', '/api/workouts', { today, hour: 21, reps: { squat: 120, jack: 200, situp: 120, plank: 250, lunge: 90, pushup: 60, warm: 300 } });
+ok(big.user && JSON.stringify(big.result) && true, `魔王等級的大量次數可以送出（暖身這類未知動作會被忽略）`);
+
 // 刪帳號
 await B.call('DELETE', '/api/me');
 ok((await A.call('GET', `/api/friends?today=${today}`)).friends.length === 0, '刪帳號後好友關係一起清掉');

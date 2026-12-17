@@ -4,7 +4,7 @@ import { resetLineBags, SCRIPT, LANGS, PERSONAS, coachLine, fillLine, pickVoice,
 
 // 訓練時一定會用到的時刻：每個語言 × 個性都要有（自己的或共用的）
 const EVENTS = ['intro', 'step', 'go', 'half', 'last3', 'pbMid', 'record', 'setDone', 'rest', 'restTen', 'idle', 'wobble',
-  'plankLeft', 'plankHalf', 'finish', 'streak', 'badge', 'quit', 'checkin', 'checkin7', 'chest', 'welcome', 'pocket'];
+  'plankLeft', 'plankHalf', 'finish', 'streak', 'badge', 'quit', 'checkin', 'checkin7', 'chest', 'welcome', 'pocket', 'warm', 'hiit', 'cool'];
 const MOODS = ['newbie', 'done', 'morning', 'noon', 'evening', 'evening0', 'night', 'broken', 'frozen'];
 const VARS = { name: '小明', n: 2, ex: 'X', target: 20, unit: 'u', count: 17, rest: 30, next: 'Y', sec: 10, more: 2, streak: 7, day: 3, badge: 'B', lost: 9 };
 
