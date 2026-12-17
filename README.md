@@ -4,6 +4,8 @@
 
 前端是純靜態 PWA，後端跑在 **Cloudflare Workers + D1**，用 **Google 登入**。
 
+> 📄 產品規格看 [docs/SPEC.md](docs/SPEC.md)，接下來要做的事看 [docs/BACKLOG.md](docs/BACKLOG.md)。
+
 ## 功能
 
 ### 自己練
