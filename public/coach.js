@@ -19,9 +19,9 @@ export const PERSONAS = {
 };
 
 const EX_NAMES = {
-  zh: { squat: '深蹲', jack: '開合跳', lunge: '弓箭步', knee: '原地高抬腿', situp: '捲腹', pushup: '伏地挺身', plank: '棒式' },
-  en: { squat: 'squats', jack: 'jumping jacks', lunge: 'lunges', knee: 'high knees', situp: 'crunches', pushup: 'push-ups', plank: 'plank' },
-  ja: { squat: 'スクワット', jack: 'ジャンピングジャック', lunge: 'ランジ', knee: 'もも上げ', situp: 'クランチ', pushup: '腕立て伏せ', plank: 'プランク' },
+  zh: { squat: '深蹲', jack: '開合跳', lunge: '弓箭步', knee: '原地高抬腿', situp: '捲腹', pushup: '伏地挺身', plank: '棒式', warm: '暖身', hiit: '衝刺間歇', cool: '收操伸展' },
+  en: { squat: 'squats', jack: 'jumping jacks', lunge: 'lunges', knee: 'high knees', situp: 'crunches', pushup: 'push-ups', plank: 'plank', warm: 'warm-up', hiit: 'intervals', cool: 'cool-down' },
+  ja: { squat: 'スクワット', jack: 'ジャンピングジャック', lunge: 'ランジ', knee: 'もも上げ', situp: 'クランチ', pushup: '腕立て伏せ', plank: 'プランク', warm: 'ウォームアップ', hiit: 'インターバル', cool: 'クールダウン' },
 };
 const UNITS = { zh: { rep: '下', sec: '秒' }, en: { rep: 'reps', sec: 'seconds' }, ja: { rep: '回', sec: '秒' } };
 
@@ -29,6 +29,9 @@ export const SCRIPT = {
   zh: {
     common: {
       step: ['第{n}組，{ex}，{target}{unit}。'],
+      warm: ['先暖身{sec}秒，原地踏步、繞繞手臂，讓身體熱起來', '暖身{sec}秒，慢慢來，關節都動一動'],
+      hiit: ['最後衝刺間歇！總共{n}回合，每回合全力衝{sec}秒，把心跳拉上來', '間歇時間！{n}回合，每回合衝{sec}秒，會喘就對了'],
+      cool: ['主課表做完了！收操伸展{sec}秒，慢慢呼吸', '最後伸展{sec}秒，好好照顧剛剛努力的肌肉'],
       pocket: ['準備好就放進口袋。'],
       rest: ['休息{rest}秒。'],
       record: ['新紀錄！{ex}一組{count}{unit}，比上次多{more}{unit}！'],
@@ -105,6 +108,9 @@ export const SCRIPT = {
   en: {
     common: {
       step: ['Set {n}. {ex}, {target} {unit}.'],
+      warm: ['Warm-up for {sec} seconds. March in place and roll your arms.'],
+      hiit: ['Final intervals! {n} rounds, {sec} seconds all-out each.'],
+      cool: ['Main workout done! Cool-down stretch for {sec} seconds. Breathe slowly.'],
       pocket: ['Pop the phone in your pocket when you are ready.'],
       rest: ['Rest {rest} seconds.'],
       record: ['New record! {count} {unit} of {ex}, {more} more than last time!'],
@@ -190,6 +196,9 @@ export const SCRIPT = {
   ja: {
     common: {
       step: ['{n}セット目。{ex}、{target}{unit}。'],
+      warm: ['まずはウォームアップ{sec}秒。足踏みして腕を回そう。'],
+      hiit: ['ラストのインターバル！{n}ラウンド、毎回{sec}秒全力で。'],
+      cool: ['メイン終了！クールダウンのストレッチ{sec}秒、ゆっくり呼吸してね。'],
       pocket: ['準備ができたらスマホをポケットに。'],
       rest: ['{rest}秒休憩。'],
       record: ['新記録！{ex}{count}{unit}、前回より{more}{unit}多い！'],

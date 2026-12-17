@@ -343,3 +343,9 @@ select { min-width: 0; text-overflow: ellipsis; }
 .chip.on { border-color: var(--blue); background: #ddf4ff; color: var(--blue-d); }
 .card.drops { border-color: #ffc800; background: #fffbe6; }
 .hero .mascot.mini, .card .mascot.mini { flex: 0 0 52px; width: 52px; }
+/* 5 個難度：圖示在上、名字在下，320px 也擠得下 */
+.seg.levels { gap: 6px; }
+.seg.levels label { padding: 8px 2px 6px; font-size: 13px; line-height: 1.2; }
+.seg.levels label i { display: block; font-style: normal; font-size: 22px; margin-bottom: 2px; }
+.plan li.warm, .plan li.cool, .plan li.hiit { color: var(--mute); }
+.plan li.hiit { color: var(--orange-d); }

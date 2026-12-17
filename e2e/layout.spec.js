@@ -52,6 +52,26 @@ test.describe('訪客模式', () => {
     }
   });
 
+  test('5 個難度：選魔王，首頁的課表和時間跟著變', async ({ page }) => {
+    await prepare(page, guestState());
+    await page.goto('/');
+    await expect(page.locator('.plan li.warm')).toHaveCount(1);
+    await expect(page.locator('.plan li.hiit')).toHaveCount(1); // guestState 是「普通」：有衝刺間歇
+    const mins = async () => +(await page.locator('.card.hot .tag.o, .card .tag.o').first().innerText()).match(/\d+/)[0];
+    const normal = await mins();
+    expect(normal).toBeGreaterThanOrEqual(30); // 普通 = 運動 333 的 30 分鐘
+    await tab(page, 'me');
+    const levels = page.locator('#prof .seg.levels label');
+    await expect(levels).toHaveText(['🙂輕鬆', '😤普通', '💪認真', '🔥地獄', '👹魔王']);
+    await levels.filter({ hasText: '魔王' }).click();
+    await expect(page.locator('#lvnote')).toContainText('60 分鐘');
+    await expectNoLayoutBreak(page, '04b-levels');
+    await page.locator('#prof button.btn').click();
+    await tab(page, 'home');
+    expect(await mins()).toBeGreaterThanOrEqual(55);
+    await expect(page.locator('.plan li:not(.warm):not(.cool):not(.hiit)')).toHaveCount(6);
+  });
+
   test('完整訓練流程：倒數 → 計數 → 休息 → 完成 + 解鎖徽章', async ({ page }) => {
     await prepare(page, guestState({ history: {}, streak: 0, bestStreak: 0, lastDone: null, xp: 0, gems: 50 }));
     await page.goto('/');
@@ -61,7 +81,7 @@ test.describe('訪客模式', () => {
     await page.locator('[data-act=go-now]').click();
 
     const shots = new Set();
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 300; i++) {
       if (await page.locator('.finish').isVisible()) break;
       // 口袋模式會鎖螢幕，3 秒沒有感測器資料會自動改手動
       const lock = page.locator('.lock').filter({ visible: true }).first();
@@ -70,7 +90,11 @@ test.describe('訪客模式', () => {
       const done = page.locator('[data-act=set-done]').filter({ visible: true }).first();
       const skip = page.locator('[data-act=rest-skip]');
       const go = page.locator('[data-act=go-now]');
-      if (await skip.isVisible()) {
+      const skipBlock = page.locator('[data-act=skip-block]');
+      if (await skipBlock.isVisible()) {
+        if (!shots.has('free')) { shots.add('free'); await expectNoLayoutBreak(page, '09b-workout-warmup'); }
+        await skipBlock.click();
+      } else if (await skip.isVisible()) {
         if (!shots.has('rest')) { shots.add('rest'); await expectNoLayoutBreak(page, '10-workout-rest'); }
         await skip.click();
       } else if (await go.isVisible()) {
@@ -90,10 +114,12 @@ test.describe('訪客模式', () => {
     await expect(page.locator('.finish .drops')).toContainText('🍙');
     await expectNoLayoutBreak(page, '11-finish');
     expect(shots.has('active')).toBeTruthy();
+    expect(shots.has('free')).toBeTruthy(); // 有暖身／間歇／收操
     // 語音教練：預設撒嬌麻吉、台灣中文；每句都要填好變數
     const said = await spoken(page);
     expect(said.length).toBeGreaterThan(8);
     for (const x of said) { expect(x.text).not.toMatch(/[{}]|undefined|NaN/); expect(x.lang).toBe('zh-TW'); }
+    expect(said.some(x => x.text.includes('暖身'))).toBeTruthy();
     expect(said.some(x => x.text.includes('第1組'))).toBeTruthy();
   });
 });
@@ -167,7 +193,7 @@ test.describe('語音教練', () => {
     await page.locator('[data-act=go-now]').click();
     said = (await spoken(page)).slice(before);
     const lines = said.map(x => x.text).join(' | ');
-    expect(lines).toMatch(/Set 1\./);
+    expect(lines).toMatch(/Warm-up for \d+ seconds/);
     expect(said.every(x => x.lang === 'en-GB')).toBeTruthy();
     expect(lines).not.toMatch(/[\u4e00-\u9fff]/); // 英文語音不能夾中文
   });

@@ -7,7 +7,7 @@ export const LEAGUE = { groupSize: 30, promote: 7, demote: 5, minSizeToDemote: 1
 export const CHECKIN_REWARDS = [10, 15, 20, 25, 30, 40, 80]; // 第 7 天另送連勝凍結
 export const MAX_FREEZES = 2;
 export const REPAIR_DAYS = 2;
-export const MAX_REPS_PER_WORKOUT = 500;
+export const MAX_REPS_PER_WORKOUT = 1200; // 魔王 Lv26 一次大約 1000 下（棒式算秒）
 export const MAX_XP_SESSIONS_PER_DAY = 5;
 export const MILESTONES = [3, 7, 14, 30, 50, 100, 200, 365];
 
