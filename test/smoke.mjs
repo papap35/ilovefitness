@@ -145,6 +145,36 @@ await A.call('POST', '/api/workouts', { today, hour: 21, reps: { squat: 10 }, mi
 const d333 = (await A.call('GET', `/api/history?today=${today}`)).days[today];
 ok(d333.long === 1 && d333.minutes === 35 + 10 + 45, `只有 35 分鐘那次算 333，急救版的 999 分被夾到 10（long=${d333.long} minutes=${d333.minutes}）`);
 
+// 有氧紀錄：新使用者記今天的慢跑 → 連勝 +1、算進 333
+const C = client('有氧' + Date.now() % 1000); await C.login();
+const y = (() => { const d = new Date(today + 'T12:00'); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+const old = (() => { const d = new Date(today + 'T12:00'); d.setDate(d.getDate() - 3); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+const cid = () => 'smoke-' + Math.random().toString(36).slice(2, 12);
+const k1 = cid();
+const c1 = await C.call('POST', '/api/cardio', { today, date: today, type: 'jog', minutes: 30, cid: k1, hour: 7 });
+ok(c1.entry.minutes === 30 && c1.result.streakUp && c1.user.streak === 1 && c1.result.xp === 75 + 1, `記今天慢跑 30 分鐘：+${c1.result.xp} XP、連勝 1 天`);
+ok(c1.result.gems === 15 && c1.drops.kibble >= 2, `送 💎 15 和完整訓練的掉落（飼料 ${c1.drops.kibble}）`);
+const xpAfter = c1.user.xp;
+const dupe = await C.call('POST', '/api/cardio', { today, date: today, type: 'jog', minutes: 30, cid: k1 });
+ok(dupe.duplicate && dupe.user.xp === xpAfter, '同一筆重複送出只記一次（經驗不變）');
+const cy = await C.call('POST', '/api/cardio', { today, date: y, type: 'walk', minutes: 40, cid: cid() });
+ok(cy.result.streakUp === false && cy.result.gems === 0 && cy.user.streak === 1 && cy.result.xp === 60, '補記昨天：只有經驗，不動連勝、不送鑽石');
+await C.call('POST', '/api/cardio', { today, date: old, type: 'walk', minutes: 30, cid: cid() }).then(() => ok(false, '三天前應失敗'), e => ok(/今天或昨天/.test(e.message), '不能記三天前的'));
+await C.call('POST', '/api/cardio', { today, date: today, type: 'walk', minutes: 5, cid: cid() }).then(() => ok(false, '5 分鐘應失敗'), e => ok(/至少/.test(e.message), '少於 10 分鐘不算'));
+await C.call('POST', '/api/cardio', { today, date: today, type: 'fly', minutes: 30, cid: cid() }).then(() => ok(false, '亂寫種類應失敗'), () => ok(true, '不認得的種類 → 400'));
+await C.call('POST', '/api/cardio', { today, date: today, type: 'bike', minutes: 60, cid: cid() });
+await C.call('POST', '/api/cardio', { today, date: today, type: 'bike', minutes: 60, cid: cid() });
+const trim = await C.call('POST', '/api/cardio', { today, date: today, type: 'swim', minutes: 60, cid: cid() });
+ok(trim.trimmed && trim.entry.minutes === 30, `一天上限 180 分鐘：最後一筆只記 ${trim.entry.minutes} 分鐘`);
+await C.call('POST', '/api/cardio', { today, date: today, type: 'swim', minutes: 30, cid: cid() }).then(() => ok(false, '記滿應失敗'), e => ok(/記滿/.test(e.message), '記滿 3 小時後不能再記'));
+const ch = (await C.call('GET', `/api/history?today=${today}`)).days;
+ok(ch[today].cardio === 180 && ch[today].long === 4 && ch[y].long === 1, `歷史：今天有氧 ${ch[today].cardio} 分、滿 30 分鐘 ${ch[today].long} 次，昨天 ${ch[y].long} 次`);
+const cl = await C.call('GET', `/api/cardio?today=${today}`);
+ok(cl.entries.length === 5 && cl.entries.some(e => e.cid === k1 && e.type === 'jog'), `最近的有氧紀錄 ${cl.entries.length} 筆`);
+const st0 = await C.call('POST', '/api/workouts', { today, hour: 21, reps: { squat: 20 }, minutes: 5 });
+ok(st0.result.xp >= 20 + 30, `記過有氧後，今天第一次重訓經驗不會被減半（+${st0.result.xp}）`);
+await C.call('DELETE', '/api/me');
+
 // 刪帳號
 await B.call('DELETE', '/api/me');
 ok((await A.call('GET', `/api/friends?today=${today}`)).friends.length === 0, '刪帳號後好友關係一起清掉');

@@ -4,6 +4,7 @@ import { api, config, renderGoogleButton } from './api.js';
 import { evaluate, progress, badgeInfo, BADGES, TIER_NAMES } from './badges.js';
 import { SPECIES, RARITY, STAGES, BRANCHES, FOODS, SHARD, SHARDS_PER_EGG, MAX_PETS, PET_LINES, newPet, feed, onWorkout, dropsFor, addItems, hatchSpecies, petStatus, petLook } from './pets.js';
 import { EX, LEVELS, LEVEL_ORDER, levelInfo, planFor, estSeconds, countdownFor } from './plan.js';
+import { CARDIO, CARDIO_IDS, QUICK, MIN_MINUTES, DAY_MINUTES, checkEntry, STREAK_GEMS, dropKind } from './cardio.js';
 import { GOAL_DAYS, GOAL_MIN, creditMinutes, weekProgress, weekLine } from './week.js';
 import { LANGS, PERSONAS, coachLine, exName, unitOf, langOf, pickVoice, voicesFor, voiceQuality } from './coach.js';
 
@@ -28,7 +29,8 @@ const DEFAULTS = {
   weights: [],            // [{date, kg}]
   notifiedOn: null,
   account: null,           // 登入後伺服器回傳的使用者
-  outbox: [],              // 離線時還沒送出的訓練
+  outbox: [],              // 離線時還沒送出的訓練（有氧是 {path:'/cardio', body}）
+  cardio: [],              // 最近的有氧紀錄 [{cid, date, type, minutes, xp}]
   unread: 0, pendingFriends: 0,
   badges: [],              // 訪客模式解鎖的徽章 key
   records: {},             // 每個動作一組的最佳紀錄 {squat: {best, last}}
@@ -461,6 +463,7 @@ function vHome() {
     <button class="btn ${doneToday() ? 'blue' : ''}" data-act="start">${doneToday() ? '再練一次（多拿經驗）' : '開始今天的訓練'}</button>
     ${doneToday() ? '' : `<div class="center"><button class="link" data-act="start-mini">今天真的沒力？做 3 分鐘急救版保住連勝</button></div>`}
   </div>
+  ${cardioCard(today)}
   ${card333(today)}
   ${onlineHomeBottom()}
   <div class="card">
@@ -477,6 +480,123 @@ function vHome() {
     <button class="btn small blue" data-act="buy-freeze" ${S.freezes >= 2 ? 'disabled' : ''}>💎 100</button></div>
   </div>`;
 }
+/* ---------- 有氧紀錄 ---------- */
+const cardioUsed = date => S.cardio.filter(e => e.date === date).reduce((a, e) => ({ minutes: a.minutes + e.minutes, xp: a.xp + e.xp }), { minutes: 0, xp: 0 });
+const cardioLabel = e => `${CARDIO[e.type]?.ico || '🏃'} ${CARDIO[e.type]?.name || e.type} ${e.minutes} 分鐘`;
+function cardioCard(today) {
+  const list = S.cardio.filter(e => e.date === today);
+  return `<div class="card" id="cardiocard">
+    <div class="row"><div style="font-size:34px">🏃</div>
+      <div class="grow"><b>做了別的運動？</b><div class="small mute">${list.length ? `今天：${list.map(cardioLabel).map(esc).join('、')}` : '快走、慢跑、騎車、游泳也算連勝和 333'}</div></div>
+      <button class="btn small blue" data-act="cardio-open">記錄有氧</button></div>
+  </div>`;
+}
+function cardioSheet(sel = {}) {
+  const today = dstr(), yest = addDays(today, -1);
+  const type = sel.type || S.cardioLast || 'walk', minutes = sel.minutes ?? 30, date = sel.date || today;
+  const recent = S.cardio.slice(0, 4);
+  return `<h2>🏃 記錄有氧運動</h2>
+    <form id="cardio" onsubmit="return false">
+      <label class="f">做了什麼</label>
+      <div class="seg wrap">${CARDIO_IDS.map(id => `<label><input type="radio" name="type" value="${id}" ${id === type ? 'checked' : ''}>${CARDIO[id].ico} ${CARDIO[id].name}</label>`).join('')}</div>
+      <label class="f">幾分鐘</label>
+      <div class="seg">${QUICK.map(m => `<label><input type="radio" name="quick" value="${m}" ${m === +minutes ? 'checked' : ''}>${m}</label>`).join('')}</div>
+      <input name="minutes" type="number" inputmode="numeric" min="${MIN_MINUTES}" max="${DAY_MINUTES}" step="1" value="${esc(minutes)}" aria-label="分鐘數" style="margin-top:8px">
+      <label class="f">哪一天</label>
+      <div class="seg"><label><input type="radio" name="date" value="${today}" ${date === today ? 'checked' : ''}>今天</label><label><input type="radio" name="date" value="${yest}" ${date === yest ? 'checked' : ''}>昨天（補記）</label></div>
+      <p class="small" id="cardiopv">${cardioPreview({ type, minutes, date })}</p>
+      <button class="btn" data-act="cardio-save" type="button">記下來</button>
+      ${recent.length ? `<p class="small mute">最近：${recent.map(e => `${e.date === today ? '今天' : e.date === yest ? '昨天' : e.date.slice(5)} ${cardioLabel(e)}`).map(esc).join('・')}</p>` : ''}
+      <div class="center"><button class="link" data-act="mclose" type="button">取消</button></div>
+    </form>`;
+}
+function cardioPreview(x) {
+  const today = dstr();
+  const c = checkEntry(x, today, cardioUsed(x.date));
+  if (!c.ok) return `<span class="warnc">${esc(c.error)}</span>`;
+  const bits = [`+${c.xp} XP`];
+  if (x.date === today && !doneToday()) bits.push('連勝 +1 🔥');
+  if (c.minutes >= GOAL_MIN) bits.push('算進每週 333 ✅');
+  else bits.push(`滿 ${GOAL_MIN} 分鐘才算 333`);
+  if (x.date !== today) bits.push('補記不算連勝');
+  return `<span class="okc">${bits.join('・')}</span>${c.trimmed ? `<br><span class="warnc">這天只剩 ${c.minutes} 分鐘可以記</span>` : ''}`;
+}
+const cardioForm = () => { const f = $('#cardio'); return f && { type: f.type.value, minutes: +f.minutes.value, date: f.date.value }; };
+const newCid = () => crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+// 寫進本機的歷史（日曆、每週 333）
+function cardioHistory(e) {
+  const h = S.history[e.date] ||= { xp: 0, reps: {}, sessions: 0 };
+  h.sessions = (h.sessions || 0) + 1;
+  h.minutes = (h.minutes || 0) + e.minutes;
+  h.cardio = (h.cardio || 0) + e.minutes;
+  if (e.minutes >= GOAL_MIN) h.long = (h.long || 0) + 1;
+  h.xp = (h.xp || 0) + e.xp;
+  S.cardio = [e, ...S.cardio.filter(x => x.cid !== e.cid)].slice(0, 60);
+}
+// 訪客模式：照伺服器同樣的規則算獎勵
+function localCardio(x, cid) {
+  const today = dstr();
+  const c = checkEntry(x, today, cardioUsed(x.date));
+  if (!c.ok) return { error: c.error };
+  let xp = c.xp, gems = 0, bonus = '', streakUp = false;
+  lastDoneBefore = S.lastDone;
+  if (x.date === today) { const up = localStreakUp(today); xp += up.xp; gems += up.gems + (up.streakUp ? STREAK_GEMS(c.minutes) : 0); bonus = up.bonus; streakUp = up.streakUp; }
+  S.xp += xp; S.gems += gems;
+  const drops = dropsFor(dropKind(c.minutes));
+  S.inv = addItems(S.inv, drops);
+  let petBack = false;
+  if (x.date === today) { const P = localPets(), i = P.list.findIndex(p => p.id === P.active); if (i >= 0) { const w = onWorkout(P.list[i], {}, today, lastDoneBefore); P.list[i] = w.pet; petBack = w.back; } }
+  cardioHistory({ cid, date: x.date, type: x.type, minutes: c.minutes, xp });
+  return { entry: { minutes: c.minutes, xp }, trimmed: c.trimmed, drops, petBack, badges: localBadges(), result: { xp, gems, streakUp, bonus } };
+}
+async function saveCardio(btn) {
+  const x = cardioForm(); if (!x) return;
+  const today = dstr(), c = checkEntry(x, today, cardioUsed(x.date));
+  if (!c.ok) { toast(c.error); return; }
+  btn.disabled = true;
+  S.cardioLast = x.type;
+  const cid = newCid(), lvBefore = levelOf(S.xp);
+  let r;
+  if (!S.account) r = localCardio(x, cid);
+  else {
+    const body = { ...x, cid, today, hour: new Date().getHours() };
+    try {
+      r = await api('/cardio', { method: 'POST', body });
+      applyUser(r.user); questsCache = null; petCache = null;
+      if (!r.duplicate) cardioHistory({ cid, date: x.date, type: x.type, minutes: r.entry.minutes, xp: r.entry.xp });
+    } catch (e) {
+      if (e.status && e.status < 500) { btn.disabled = false; toast(e.message); return; }
+      // 離線：先記在本機，連上網路再送（同一個 cid 不會重複記）
+      S.outbox.push({ path: '/cardio', body });
+      cardioHistory({ cid, date: x.date, type: x.type, minutes: c.minutes, xp: c.xp });
+      r = { offline: true, entry: { minutes: c.minutes, xp: c.xp }, result: { xp: c.xp } };
+    }
+  }
+  if (r.error) { btn.disabled = false; toast(r.error); return; }
+  save(); moodCache = null;
+  const m = r.entry.minutes, res = r.result || {};
+  const lines = [
+    `${CARDIO[x.type].ico} ${CARDIO[x.type].name} ${m} 分鐘${r.trimmed ? '（這天的上限）' : ''}`,
+    `+${res.xp} XP${res.gems ? `・💎 +${res.gems}` : ''}`,
+    res.streakUp ? `🔥 ${S.streak} 天連勝！` : '',
+    m >= GOAL_MIN ? `✅ 本週 333：${Math.min(weekProgress(S.history, today).done, GOAL_DAYS)} / ${GOAL_DAYS} 天` : '',
+    dropText(r.drops) ? `🎒 掉落：${dropText(r.drops)}` : '',
+    r.petBack ? '🏠 麻吉聞到你的汗味，回家了！' : '',
+    res.bonus ? res.bonus : '',
+    levelOf(S.xp) > lvBefore ? `🎉 升級到 Lv.${levelOf(S.xp)}！` : '',
+    r.offline ? '☁️ 離線中，連上網路後會自動同步' : '',
+    r.duplicate ? '這筆之前已經記過了' : '',
+  ].filter(Boolean);
+  modal(`<div class="mascot bounce" style="width:110px;margin:-70px auto 0">${mascot('happy')}</div>
+    <h2 class="center">${esc(pick(['有在動就是好麻吉！', '流汗的你最帥了 ✨', '麻吉都看到了 👀💚', '脂肪正在哭泣 🫠']))}</h2>
+    <div class="card">${lines.map(l => `<div>${esc(l)}</div>`).join('')}</div>
+    <button class="btn" data-act="mclose">讚啦 💪</button>`);
+  if (res.streakUp || m >= GOAL_MIN) confetti(24);
+  render();
+  if (r.badges?.length) setTimeout(() => celebrate(r.badges), 1800);
+}
+
 // 每週 333：本週練滿 30 分鐘的天數
 function dots333(p) {
   return `<div class="dots333">${Array.from({ length: Math.max(GOAL_DAYS, p.done) }, (_, i) => `<i class="${i < p.done ? 'on' : ''}">${i < p.done ? '✅' : ''}</i>`).join('')}</div>`;
@@ -849,18 +969,8 @@ function finishWorkout(partial = false) {
     if (hr >= 22) h.night = (h.night || 0) + 1;
     if (W.mini) h.mini = (h.mini || 0) + 1;
     lastDoneBefore = S.lastDone;
-    if (S.lastDone !== today) {
-      S.streak = S.lastDone === addDays(today, -1) ? S.streak + 1 : 1;
-      S.lastDone = today; streakUp = true;
-      xp += Math.min(S.streak, 30);
-      S.bestStreak = Math.max(S.bestStreak, S.streak);
-      if ([3, 7, 14, 30, 50, 100, 365].includes(S.streak)) {
-        gems += S.streak * 5;
-        bonus = `🏆 ${S.streak} 天里程碑！獎勵 💎 ${S.streak * 5}`;
-        if (S.streak === 7 && S.freezes < 2) { S.freezes++; bonus += '＋🧊 連勝凍結 1 個'; }
-      }
-      if (S.lostStreak && S.streak > S.lostStreak) { bonus ||= `你超越了之前斷掉的 ${S.lostStreak} 天連勝！麻吉哭了（開心的那種）`; S.lostStreak = 0; }
-    }
+    const up = localStreakUp(today);
+    xp += up.xp; gems += up.gems; bonus = up.bonus; streakUp = up.streakUp;
   }
   h.xp = (h.xp || 0) + xp;
   S.xp += xp; S.gems += gems;
@@ -890,6 +1000,22 @@ function finishWorkout(partial = false) {
   const P = S.settings.persona, Lg = vLang();
   Voice.say([lastRecordLine, coachLine(Lg, P, 'finish'), streakUp ? coachLine(Lg, P, 'streak', { streak: S.streak }) : '',
     newBadges.length ? coachLine(Lg, P, 'badge', { badge: newBadges[0].name }) : ''].filter(Boolean).join(' '), true, 1);
+}
+
+// 訪客模式：今天第一次運動 → 連勝 +1、里程碑（重訓和有氧共用；伺服器那邊是 game.js 的 streakUpFor）
+function localStreakUp(today) {
+  if (S.lastDone === today) return { xp: 0, gems: 0, bonus: '', streakUp: false };
+  let gems = 0, bonus = '';
+  S.streak = S.lastDone === addDays(today, -1) ? S.streak + 1 : 1;
+  S.lastDone = today;
+  S.bestStreak = Math.max(S.bestStreak, S.streak);
+  if ([3, 7, 14, 30, 50, 100, 200, 365].includes(S.streak)) {
+    gems += S.streak * 5;
+    bonus = `🏆 ${S.streak} 天里程碑！獎勵 💎 ${S.streak * 5}`;
+    if (S.streak === 7 && S.freezes < 2) { S.freezes++; bonus += '＋🧊 連勝凍結 1 個'; }
+  }
+  if (S.lostStreak && S.streak > S.lostStreak) { bonus ||= `你超越了之前斷掉的 ${S.lostStreak} 天連勝！麻吉哭了（開心的那種）`; S.lostStreak = 0; }
+  return { xp: Math.min(S.streak, 30), gems, bonus, streakUp: true };
 }
 
 function quitWorkout() {
@@ -1015,6 +1141,8 @@ const actions = {
   'quit-confirm': () => { modal(''); finishWorkout(true); },
   mclose: () => modal(''),
   'mclose-bg': (el, e) => { if (e.target === el) modal(''); },
+  'cardio-open': () => modal(cardioSheet()),
+  'cardio-save': el => saveCardio(el),
   'buy-freeze': () => {
     if (S.account) return buy('freeze');
     if (S.gems < 100) { toast('寶石不夠，去運動賺吧 💎'); return; }
@@ -1066,6 +1194,13 @@ for (const root of [app, $('#navbar')]) root.addEventListener('click', e => { co
 $('#modal').addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   actions[el.dataset.act]?.(el, e);
+});
+// 有氧表單：點快速分鐘數會填進輸入框；改任何東西都更新預覽
+$('#modal').addEventListener('input', e => {
+  const f = $('#cardio'); if (!f || !f.contains(e.target)) return;
+  if (e.target.name === 'quick') f.minutes.value = e.target.value;
+  if (e.target.name === 'minutes') for (const q of f.querySelectorAll('[name=quick]')) q.checked = +q.value === +f.minutes.value;
+  $('#cardiopv').innerHTML = cardioPreview(cardioForm());
 });
 app.addEventListener('submit', e => {
   e.preventDefault();
@@ -1246,7 +1381,8 @@ async function submitWorkout(p) {
 }
 async function flushOutbox() {
   while (S.outbox.length) {
-    try { await api('/workouts', { method: 'POST', body: S.outbox[0] }); }
+    const it = S.outbox[0];
+    try { await api(it.path || '/workouts', { method: 'POST', body: it.path ? it.body : it }); }
     catch (e) { if (!e.status || e.status >= 500 || e.status === 401 || e.status === 409) return; /* 其他 4xx（例如太舊）就丟掉 */ }
     S.outbox.shift(); save();
   }
@@ -1573,12 +1709,14 @@ function accountCard() {
 async function mergeHistory() {
   if (!S.account) return;
   try {
-    const r = await api(`/history?today=${dstr()}&days=120`);
+    const [r, cr] = await Promise.all([api(`/history?today=${dstr()}&days=120`), api(`/cardio?today=${dstr()}`).catch(() => null)]);
     let changed = false;
+    // 有氧紀錄以伺服器為準（換手機也看得到）
+    if (cr) { const keep = S.cardio.filter(e => S.outbox.some(o => o.body?.cid === e.cid)); S.cardio = [...keep, ...cr.entries].slice(0, 60); changed = true; }
     for (const [d, h] of Object.entries(r.days)) {
       const cur = S.history[d] || {};
-      if ((cur.sessions || 0) < h.sessions || (cur.long || 0) < (h.long || 0)) {
-        S.history[d] = { ...cur, sessions: Math.max(cur.sessions || 0, h.sessions), xp: Math.max(cur.xp || 0, h.xp), long: Math.max(cur.long || 0, h.long || 0), minutes: Math.max(cur.minutes || 0, h.minutes || 0) };
+      if ((cur.sessions || 0) < h.sessions || (cur.long || 0) < (h.long || 0) || (cur.cardio || 0) < (h.cardio || 0)) {
+        S.history[d] = { ...cur, sessions: Math.max(cur.sessions || 0, h.sessions), xp: Math.max(cur.xp || 0, h.xp), long: Math.max(cur.long || 0, h.long || 0), minutes: Math.max(cur.minutes || 0, h.minutes || 0), cardio: Math.max(cur.cardio || 0, h.cardio || 0) };
         changed = true;
       }
     }

@@ -78,6 +78,7 @@ src/health.js      iOS 捷徑送來的體重資料解析
 public/coach.js    語音教練：多國語言 × 教練個性 × 訓練時刻的台詞、挑系統語音
 public/plan.js     課表：動作資料、5 個難度、每天輪替、時間估算（前端和測試共用）
 public/week.js     每週 333：週一換週、滿 30 分鐘的天數、麻吉的情勒台詞（前端、Worker、測試共用）
+public/cardio.js   有氧紀錄：種類、分鐘數和每日上限、經驗值（前端、Worker、測試共用）
 public/pets.js     養麻吉：品種、成長、飽足度、進化、掉落、孵蛋（前後端共用）
 e2e/               Playwright E2E：各種螢幕尺寸的跑版檢查
 .github/workflows/ci.yml  每次 push / PR 跑測試與打包檢查

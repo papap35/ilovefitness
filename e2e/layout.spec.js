@@ -152,6 +152,41 @@ test.describe('每週 333', () => {
   });
 });
 
+test.describe('有氧紀錄', () => {
+  test('訪客記一筆慢跑：預覽、結果、首頁和 333 卡片跟著變', async ({ page }) => {
+    const t = today();
+    // 本週還沒有滿 30 分鐘的紀錄、今天還沒運動
+    await prepare(page, guestState({ history: {}, cardio: [] }));
+    await page.goto('/');
+    await expect(page.locator('#w333 .dots333 i.on')).toHaveCount(0);
+    await page.locator('[data-act=cardio-open]').click();
+    const f = page.locator('#cardio');
+    await expect(f).toBeVisible();
+    await expectNoLayoutBreak(page, '03c-cardio-form');
+    await f.locator('label:has(input[value=jog])').click();
+    await f.locator('label:has(input[name=quick][value="45"])').click();
+    await expect(f.locator('[name=minutes]')).toHaveValue('45');
+    await expect(page.locator('#cardiopv')).toContainText('算進每週 333');
+    await expect(page.locator('#cardiopv')).toContainText('連勝 +1');
+    await f.locator('[name=minutes]').fill('5');
+    await expect(page.locator('#cardiopv')).toContainText('至少要 10 分鐘');
+    await f.locator('[name=minutes]').fill('45');
+    await page.locator('[data-act=cardio-save]').click();
+    const sheet = page.locator('.msheet');
+    await expect(sheet).toContainText('慢跑 45 分鐘');
+    await expect(sheet).toContainText('連勝');
+    await expectNoLayoutBreak(page, '03d-cardio-done');
+    await sheet.locator('[data-act=mclose]').first().click();
+    await closeCelebration(page); // 可能解鎖徽章
+    await expect(page.locator('#cardiocard')).toContainText('慢跑 45 分鐘');
+    await expect(page.locator('#w333 .dots333 i.on')).toHaveCount(1);
+    const st = await page.evaluate(() => JSON.parse(localStorage.getItem('ilf-state-v1')));
+    expect(st.lastDone).toBe(t);
+    expect(st.history[t].long).toBe(1);
+    expect(st.cardio[0]).toMatchObject({ type: 'jog', minutes: 45, date: t });
+  });
+});
+
 test.describe('手機操作', () => {
   test.skip(({ isMobile }) => !isMobile, '只測手機');
 
