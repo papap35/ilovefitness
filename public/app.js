@@ -397,10 +397,12 @@ function confetti(n = 40) {
 let shownView = null;
 function render() {
   app.classList.toggle('full', view === 'workout');
+  // 底部選單放在捲動區外面：iOS 上捲動容器裡的 fixed 元素，點擊位置會對不準、要點兩下
+  $('#navbar').innerHTML = TABS.some(t => t[0] === view) ? tabs() : '';
   if (view !== shownView) { shownView = view; app.scrollTop = 0; } // 換頁從最上面開始
   if (view === 'workout') return renderWorkout();
   const v = { onboard: vOnboard, home: vHome, pet: vPet, league: vLeague, friends: vFriends, shop: vShop, me: vMe, finish: vFinish }[view] || vHome;
-  app.innerHTML = v() + (TABS.some(t => t[0] === view) ? tabs() : '');
+  app.innerHTML = v();
   afterRender[view]?.();
 }
 const TABS = [['home', '🏠', '今天'], ['pet', '🐣', '麻吉'], ['league', '🏆', '聯賽'], ['friends', '👥', '好友'], ['shop', '💎', '商店'], ['me', '👤', '我的']];
@@ -1060,7 +1062,7 @@ const actions = {
   },
   'reset-confirm': () => { localStorage.removeItem(KEY); location.reload(); },
 };
-app.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el) actions[el.dataset.act]?.(el, e); });
+for (const root of [app, $('#navbar')]) root.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el) actions[el.dataset.act]?.(el, e); });
 $('#modal').addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   actions[el.dataset.act]?.(el, e);

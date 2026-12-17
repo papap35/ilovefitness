@@ -164,6 +164,18 @@ test.describe('手機操作', () => {
     const nav = await page.locator('nav.tabs').boundingBox();
     expect(Math.abs(nav.y + nav.height - vp.height)).toBeLessThan(2);
     expect(await page.evaluate(() => document.scrollingElement.scrollTop)).toBe(0);
+    // 選單不在捲動區裡（iOS 點擊位置會對不準），而且整條每一點都點得到按鈕
+    expect(await page.evaluate(() => !!document.querySelector('#app nav.tabs'))).toBe(false);
+    const dead = await page.evaluate(() => {
+      const n = document.querySelector('nav.tabs').getBoundingClientRect(), out = [];
+      for (let y = n.top + 0.5; y < n.bottom; y += 4) for (let x = 0.5; x < innerWidth; x += 8)
+        if (!document.elementFromPoint(x, y)?.closest('nav.tabs button')) out.push(`${Math.round(x)},${Math.round(y)}`);
+      return out;
+    });
+    expect(dead, '選單點不到的位置').toEqual([]);
+    await page.locator('nav.tabs [data-v=me]').click({ position: { x: 5, y: 2 } });
+    await expect(page.locator('nav.tabs [data-v=me].on')).toBeVisible();
+    await page.locator('nav.tabs [data-v=home]').click();
     // 不能長按選字，輸入框可以
     expect(await page.evaluate(() => getComputedStyle(document.body).webkitUserSelect || getComputedStyle(document.body).userSelect)).toBe('none');
     // 訓練畫面是全螢幕，不能捲
