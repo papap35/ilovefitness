@@ -16,6 +16,7 @@ const bg = r => (r.badges || []).reduce((s, b) => s + b.gems, 0); // 解鎖徽�
 const ok = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('✓', m); };
 const A = client('阿胖' + Date.now() % 1000), B = client('小瘦' + Date.now() % 1000);
 await A.login(); await B.login();
+ok((await A.call('GET', '/api/config')).env === 'production', '沒設定 APP_ENV 就是正式環境');
 let me = await A.call('GET', `/api/me?today=${today}`);
 ok(me.user.gems === 50 && me.user.streak === 0, '新使用者 50 鑽石、0 連勝');
 

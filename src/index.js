@@ -113,7 +113,7 @@ const route = (method, path, handler, opts = {}) => {
   routes.push({ method, re, keys, handler, auth: opts.auth !== false, bearer: !!opts.bearer });
 };
 
-route('GET', '/api/config', async ({ env }) => ({ googleClientId: env.GOOGLE_CLIENT_ID || '', devLogin: env.DEV_LOGIN === '1' }), { auth: false });
+route('GET', '/api/config', async ({ env }) => ({ googleClientId: env.GOOGLE_CLIENT_ID || '', devLogin: env.DEV_LOGIN === '1', env: env.APP_ENV || 'production' }), { auth: false });
 
 route('POST', '/api/auth/google', async ({ env, req, body }) => {
   const p = await verifyGoogleIdToken(body.credential, env.GOOGLE_CLIENT_ID);

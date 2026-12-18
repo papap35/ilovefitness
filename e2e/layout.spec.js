@@ -152,6 +152,21 @@ test.describe('每週 333', () => {
   });
 });
 
+test.describe('測試環境', () => {
+  test('畫面上方有「測試環境」標示、標題加 🧪，正式站沒有', async ({ page }) => {
+    await prepare(page, guestState());
+    await page.goto('/');
+    await expect(page.locator('[data-act=start]')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.classList.contains('staging'))).toBe(false);
+    await page.route('**/api/config', r => r.fulfill({ json: { googleClientId: '', devLogin: false, env: 'staging' } }));
+    await page.reload();
+    await expect(page.locator('html.staging')).toHaveCount(1);
+    await expect(page).toHaveTitle(/^🧪 /);
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('shell'), '::after').content)).toContain('測試環境');
+    await expectNoLayoutBreak(page, '03e-home-staging');
+  });
+});
+
 test.describe('有氧紀錄', () => {
   test('訪客記一筆慢跑：預覽、結果、首頁和 333 卡片跟著變', async ({ page }) => {
     const t = today();

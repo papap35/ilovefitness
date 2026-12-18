@@ -2092,8 +2092,17 @@ addEventListener('popstate', () => {
 // 訓練結束後把多推的那一頁拿掉，返回鍵才不用按兩次
 function dropWorkoutHistory() { if (history.state?.wk) history.back(); }
 
+// 測試環境：畫面上方標示、狀態列變橘色、標題加 🧪，避免和正式站搞混
+config().then(c => {
+  if (!c.env || c.env === 'production') return;
+  document.documentElement.classList.add('staging');
+  document.documentElement.dataset.env = c.env;
+  $('meta[name=theme-color]')?.setAttribute('content', '#ff9600');
+  document.title = baseTitle = `🧪 ${baseTitle}`;
+});
+
 // 偷偷離開時的情勒
-const baseTitle = document.title;
+let baseTitle = document.title;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     if (W) document.title = '😢 你要丟下麻吉嗎？';
