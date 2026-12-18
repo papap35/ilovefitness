@@ -87,11 +87,14 @@ e2e/               Playwright E2E：各種螢幕尺寸的跑版檢查
 ## 分支流程（GitHub Flow）
 
 ```
-feature/xxx ──PR（CI 要綠）──▶ main ──Cloudflare 自動部署──▶ https://ilovefitness.papap35.workers.dev
+feature/xxx ──推上去──▶ 測試環境 https://ilovefitness-staging.papap35.workers.dev（獨立資料庫）
+     │
+     └──PR（CI 要綠）──▶ main ──Cloudflare 自動部署──▶ 正式站 https://ilovefitness.papap35.workers.dev
 ```
 - `main`：正式版，受保護（必須透過 PR、CI 通過才能合併、禁止強制推送與刪除）
-- 新功能／修 bug：從 `main` 開分支（`feature/…`、`fix/…`），推上去會自動跑 CI，Cloudflare 也會產生一個預覽版本
-- PR 合併進 `main` → Cloudflare Workers Builds 自動部署到正式站
+- 新功能／修 bug：從 `main` 開分支（`feature/…`、`fix/…`），推上去會自動跑 CI，並部署到**測試環境**，可以先用手機試
+- PR 合併進 `main` → 才會部署到正式站
+- 測試環境只有一個：哪個分支最後推，測試環境就是那個版本（合併後 `main` 也會再部署一次）
 
 ## 部署（Cloudflare Workers Builds）
 
@@ -109,6 +112,36 @@ feature/xxx ──PR（CI 要綠）──▶ main ──Cloudflare 自動部署�
    - 回到 Cloudflare → `ilovefitness` → **Settings → Variables and Secrets** → 新增純文字變數 `GOOGLE_CLIENT_ID`
    - `wrangler.jsonc` 有 `keep_vars: true`，之後部署不會把它清掉
 4. 打開 `https://ilovefitness.papap35.workers.dev/api/config`，看到 `googleClientId` 有值就完成了
+
+### 測試環境（staging）
+
+`wrangler.jsonc` 的 `env.staging`：獨立的 Worker `ilovefitness-staging`、獨立的 D1 `ilovefitness-staging`、獨立的限流計數。
+正式站的資料完全碰不到；畫面上方會有橘色「🧪 測試環境」標示。`test/config.test.js` 會檢查兩邊沒有共用資料庫。
+
+Cloudflare 後台設定（一次就好）：
+1. **正式站不要讓分支上線**：`ilovefitness` → Settings → Build
+   - 在「Build configuration」找「非正式分支的部署指令」（Non-production branch deploy command），要是 `npx wrangler versions upload`（只上傳、不上線），不能是 `npx wrangler deploy`
+   - 如果「Branch control」（可能要按旁邊的編輯）有「非正式分支建置」的勾選框，取消勾選更好
+   - `wrangler.jsonc` 已經設 `preview_urls: false`：就算分支上傳了版本，也沒有預覽網址可以打開，不會動到正式資料庫
+2. **建立測試環境的 Worker**：Workers & Pages → Create → Import a repository → `papap35/ilovefitness`
+   - Project name：`ilovefitness-staging`（要和 `env.staging.name` 一樣）
+   - Deploy command：`npx wrangler deploy --env staging`
+3. 建好後 `ilovefitness-staging` → Settings → Build → Branch control：
+   - Production branch：`main`，部署指令 `npx wrangler deploy --env staging`
+   - 勾選「Builds for non-production branches」，部署指令也是 `npx wrangler deploy --env staging`
+4. 第一次部署會自動建立 D1 `ilovefitness-staging`，第一個請求自動建表
+5. Google 登入：`ilovefitness-staging` → Settings → Variables and Secrets 加 `GOOGLE_CLIENT_ID`（和正式站同一個值），
+   Google Cloud Console 的「已授權的 JavaScript 來源」加 `https://ilovefitness-staging.papap35.workers.dev`
+6. 打開 `https://ilovefitness-staging.papap35.workers.dev/api/config`，看到 `"env":"staging"` 就完成了
+
+本機跑測試環境的設定：`npx wrangler dev --env staging`
+
+### 分支預覽（Builds → Previews，Cloudflare 公開測試版功能）
+Builds 頁面的「Previews」會替每個分支各做一個預覽版本。`wrangler.jsonc` 的 `previews` 讓預覽改接**測試資料庫** `ilovefitness-staging`
+（和測試環境共用測試資料），不會碰到正式資料；畫面一樣會顯示「🧪 測試環境」。
+- 預覽每個分支網址不同，Google 登入要把網址加進 Google 後台才能用；要用手機完整測試（登入、推播、加到主畫面）請用上面的測試環境
+- 後台 Previews → **Base**（預覽共用的基本設定）如果有 D1 綁定指向正式的 `ilovefitness`，請改成 `ilovefitness-staging` 或刪掉，以 `wrangler.jsonc` 為準
+- 預覽建置如果失敗（例如找不到 `ilovefitness-staging`），先讓測試環境部署一次，第一次部署會建立這個資料庫
 
 ### 新增資料表欄位時
 在 `migrations/` 加新的 `000N_xxx.sql`，並在 `src/migrate.js` 的 `MIGRATIONS` 加一行。部署後第一個請求會自動套用。

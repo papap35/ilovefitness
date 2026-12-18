@@ -32,5 +32,54 @@
   },
   // 每 15 分鐘：依各使用者時區送每日提醒推播、結算到期的聯賽（週一 00:00 台灣時間）、清過期 session
   "triggers": { "crons": ["*/15 * * * *"] },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // 正式站不開預覽網址：分支上傳的版本和正式站共用同一個 D1，打開預覽網址就會在合併前改到正式資料庫。
+  // 要先試新功能請用下面的測試環境
+  "preview_urls": false,
+
+  // Worker 預覽（Cloudflare Builds 的 Previews，每個分支一個預覽）：
+  // 改接測試資料庫，絕對不能碰正式的 ilovefitness。這裡的設定不會從上面繼承，綁定要全部重寫
+  "previews": {
+    "vars": {
+      "APP_TZ_OFFSET_MIN": "480",
+      "APP_ENV": "preview"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "ilovefitness-staging",
+        "migrations_dir": "migrations"
+      }
+    ],
+    "ratelimits": [
+      { "name": "AUTH_LIMITER", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } },
+      { "name": "WRITE_LIMITER", "namespace_id": "3002", "simple": { "limit": 60, "period": 60 } }
+    ]
+  },
+
+  // 測試環境：npx wrangler deploy --env staging
+  // 獨立的 Worker（ilovefitness-staging.papap35.workers.dev）、獨立的 D1、獨立的限流計數，不會碰到正式資料。
+  // 這裡的設定不會從上面繼承，綁定要全部重寫一次（test/config.test.js 會檢查沒有共用正式資料庫）
+  "env": {
+    "staging": {
+      "name": "ilovefitness-staging",
+      "vars": {
+        "APP_TZ_OFFSET_MIN": "480",
+        "APP_ENV": "staging"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          // 一樣不寫 database_id：第一次部署會自動建立名為 ilovefitness-staging 的 D1
+          "database_name": "ilovefitness-staging",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "ratelimits": [
+        { "name": "AUTH_LIMITER", "namespace_id": "2001", "simple": { "limit": 10, "period": 60 } },
+        { "name": "WRITE_LIMITER", "namespace_id": "2002", "simple": { "limit": 60, "period": 60 } }
+      ],
+      "triggers": { "crons": ["*/15 * * * *"] }
+    }
+  }
 }
