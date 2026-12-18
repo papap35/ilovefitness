@@ -274,6 +274,7 @@
 |---|---|---|---|---|
 | 正式 | `ilovefitness.papap35.workers.dev` | `ilovefitness` | `ilovefitness` | 合併進 `main` |
 | 測試 | `ilovefitness-staging.papap35.workers.dev` | `ilovefitness-staging` | `ilovefitness-staging` | 任何分支推上去（最後推的贏） |
+| 分支預覽 | 每個分支各一個 | `ilovefitness` 的預覽 | `ilovefitness-staging`（`wrangler.jsonc` 的 `previews`） | Builds → Previews |
 
 兩邊不共用資料庫、限流計數、登入 session；後台設定步驟在 README「測試環境」。
 
@@ -283,6 +284,6 @@
 |---|---|---|
 | `GOOGLE_CLIENT_ID` | 一般變數 | Google 登入用，本來就是公開的 |
 | `APP_TZ_OFFSET_MIN` | 一般變數 | 聯賽結算時區 |
-| `APP_ENV` | 一般變數 | 只有測試環境設 `staging`（`wrangler.jsonc` 的 `env.staging`），畫面會顯示「🧪 測試環境」；正式站不設 |
+| `APP_ENV` | 一般變數 | 測試環境 `staging`、分支預覽 `preview`，畫面會顯示「🧪 測試環境」；正式站不設 |
 | `VAPID_PRIVATE_JWK` | **Secret**（選用） | 沒設就自動產生存在 D1 |
 | `DEV_LOGIN`、`NO_RATE_LIMIT` | **絕對不能在正式環境設定** | 只給本機開發和 E2E |

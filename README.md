@@ -136,6 +136,13 @@ Cloudflare 後台設定（一次就好）：
 
 本機跑測試環境的設定：`npx wrangler dev --env staging`
 
+### 分支預覽（Builds → Previews，Cloudflare 公開測試版功能）
+Builds 頁面的「Previews」會替每個分支各做一個預覽版本。`wrangler.jsonc` 的 `previews` 讓預覽改接**測試資料庫** `ilovefitness-staging`
+（和測試環境共用測試資料），不會碰到正式資料；畫面一樣會顯示「🧪 測試環境」。
+- 預覽每個分支網址不同，Google 登入要把網址加進 Google 後台才能用；要用手機完整測試（登入、推播、加到主畫面）請用上面的測試環境
+- 後台 Previews → **Base**（預覽共用的基本設定）如果有 D1 綁定指向正式的 `ilovefitness`，請改成 `ilovefitness-staging` 或刪掉，以 `wrangler.jsonc` 為準
+- 預覽建置如果失敗（例如找不到 `ilovefitness-staging`），先讓測試環境部署一次，第一次部署會建立這個資料庫
+
 ### 新增資料表欄位時
 在 `migrations/` 加新的 `000N_xxx.sql`，並在 `src/migrate.js` 的 `MIGRATIONS` 加一行。部署後第一個請求會自動套用。
 
