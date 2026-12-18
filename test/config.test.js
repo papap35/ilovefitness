@@ -28,3 +28,7 @@ test('測試環境的綁定、變數、排程和正式站一樣齊全', () => {
   assert.equal(stg.assets.directory, prod.assets.directory);
   assert.equal(stg.keep_vars, true);
 });
+
+test('正式站沒有預覽網址（預覽版本會共用正式資料庫）', () => {
+  assert.equal(prod.preview_urls, false);
+});

@@ -119,8 +119,10 @@ feature/xxx ──推上去──▶ 測試環境 https://ilovefitness-staging.p
 正式站的資料完全碰不到；畫面上方會有橘色「🧪 測試環境」標示。`test/config.test.js` 會檢查兩邊沒有共用資料庫。
 
 Cloudflare 後台設定（一次就好）：
-1. **正式站不要再部署分支**：`ilovefitness` → Settings → Build → Branch control → 取消勾選「Builds for non-production branches」
-   - 或者保留，但部署指令一定要是 `npx wrangler versions upload`（只上傳、不上線）；不能是 `npx wrangler deploy`
+1. **正式站不要讓分支上線**：`ilovefitness` → Settings → Build
+   - 在「Build configuration」找「非正式分支的部署指令」（Non-production branch deploy command），要是 `npx wrangler versions upload`（只上傳、不上線），不能是 `npx wrangler deploy`
+   - 如果「Branch control」（可能要按旁邊的編輯）有「非正式分支建置」的勾選框，取消勾選更好
+   - `wrangler.jsonc` 已經設 `preview_urls: false`：就算分支上傳了版本，也沒有預覽網址可以打開，不會動到正式資料庫
 2. **建立測試環境的 Worker**：Workers & Pages → Create → Import a repository → `papap35/ilovefitness`
    - Project name：`ilovefitness-staging`（要和 `env.staging.name` 一樣）
    - Deploy command：`npx wrangler deploy --env staging`

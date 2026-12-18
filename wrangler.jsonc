@@ -33,6 +33,9 @@
   // 每 15 分鐘：依各使用者時區送每日提醒推播、結算到期的聯賽（週一 00:00 台灣時間）、清過期 session
   "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true },
+  // 正式站不開預覽網址：分支上傳的版本和正式站共用同一個 D1，打開預覽網址就會在合併前改到正式資料庫。
+  // 要先試新功能請用下面的測試環境
+  "preview_urls": false,
 
   // 測試環境：npx wrangler deploy --env staging
   // 獨立的 Worker（ilovefitness-staging.papap35.workers.dev）、獨立的 D1、獨立的限流計數，不會碰到正式資料。
