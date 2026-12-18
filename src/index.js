@@ -2,7 +2,7 @@
 import { HttpError, bad, json, clamp, int, checkToday, addDays, weekKey, DATE_RE, sha256Hex, randomCode } from './util.js';
 import { verifyGoogleIdToken, upsertUser, createSession, getUserId, destroySession } from './auth.js';
 import {
-  reconcile, award, checkin, checkinPreview, questsFor, canRepair, repair, levelOf,
+  reconcile, award, cardioAward, checkin, checkinPreview, questsFor, canRepair, repair, levelOf,
   SHOP, CHEST_GEMS, MAX_FREEZES, TIERS, TIER_ICONS, CHECKIN_REWARDS,
 } from './game.js';
 import { addLeagueXp, settleDue, getLeague } from './league.js';
@@ -13,6 +13,7 @@ import { checkAchievements, badgeWall } from './achievements.js';
 import { normalizeImport } from './health.js';
 import { SPECIES, FOODS, SHARDS_PER_EGG, MAX_PETS, newPet, feed, onWorkout, dropsFor, addItems, hatchSpecies, petStatus, petLook } from '../public/pets.js';
 import { GOAL_MIN, MAX_MINUTES } from '../public/week.js';
+import { CARDIO, checkEntry, dropKind } from '../public/cardio.js';
 
 // 推播（不等它送完，用 waitUntil 在背景跑）
 const notify = (ctx, env, uid, msg, category = 'social') =>
@@ -240,7 +241,7 @@ route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
   // 急救版最多 3 分鐘左右，不可能滿 30 分鐘
   const minutes = clamp(int(body.minutes), 0, mini ? 10 : MAX_MINUTES);
   const { u, event } = await loadReconciled(db, uid, today);
-  const { n: sessionsToday } = await db.prepare('SELECT COUNT(*) AS n FROM workouts WHERE user_id = ? AND date = ? AND mini != ?').bind(uid, today, PARTIAL).first();
+  const { n: sessionsToday } = await db.prepare("SELECT COUNT(*) AS n FROM workouts WHERE user_id = ? AND date = ? AND mini != ? AND kind = ''").bind(uid, today, PARTIAL).first();
   const lastDoneBefore = u.last_done;
   const r = award(u, today, { total, mini, partial, sessionsToday });
   // 掉落物（中途放棄沒有）；出戰的麻吉記下練了哪些部位
@@ -260,6 +261,53 @@ route('POST', '/api/workouts', async ({ env, ctx, uid, body }) => {
   if (r.streakUp) friendStreaks = await onFirstWorkoutOfDay(env, ctx, u, today);
   const newBadges = await badges(env, u);
   return { user: publicUser(u, today), event, badges: newBadges, drops, petBack, result: { xp: r.xp, gems: r.gems, streakUp: r.streakUp, bonus: r.bonus, boosted: r.boosted, friendStreaks } };
+});
+
+/* ---------- 有氧紀錄 ---------- */
+// 手動記快走、慢跑、騎車、游泳的分鐘數。只能記今天或昨天；同一個 cid 只記一次（重試、離線補送）
+route('POST', '/api/cardio', async ({ env, ctx, uid, body }) => {
+  const db = env.DB;
+  const today = checkToday(body.today);
+  const cid = typeof body.cid === 'string' && /^[\w-]{8,64}$/.test(body.cid) ? body.cid : null;
+  if (!cid) throw bad('缺少紀錄編號');
+  const dup = await db.prepare('SELECT kind, minutes, xp, date FROM workouts WHERE user_id = ? AND cid = ?').bind(uid, cid).first();
+  if (dup) {
+    const u = await loadUser(db, uid);
+    return { duplicate: true, user: publicUser(u, today), entry: { cid, type: dup.kind, minutes: dup.minutes, xp: dup.xp, date: dup.date }, badges: [], drops: {}, result: { xp: 0, gems: 0, streakUp: false } };
+  }
+  const date = String(body.date || today);
+  const used = await db.prepare("SELECT COALESCE(SUM(minutes), 0) AS minutes, COALESCE(SUM(xp), 0) AS xp FROM workouts WHERE user_id = ? AND date = ? AND kind != ''").bind(uid, date).first();
+  const c = checkEntry({ type: body.type, minutes: body.minutes, date }, today, used);
+  if (!c.ok) throw bad(c.error);
+  const { u, event } = await loadReconciled(db, uid, today);
+  const r = cardioAward(u, today, date, c);
+  const drops = dropsFor(dropKind(c.minutes), rand);
+  // 出戰的麻吉：記今天的有氧也算你回來了（有氧不分部位）
+  const P = petsOf(u, today);
+  const ai = P.list.findIndex(p => p.id === P.active);
+  let petBack = false;
+  if (ai >= 0 && date === today) { const w = onWorkout(P.list[ai], {}, today, u.last_done); P.list[ai] = w.pet; petBack = w.back; }
+  Object.assign(r.ch, { inventory: addItems(u.inventory, drops), pets: P });
+  if (date === today) r.ch.cosmetics = withLook(u, P, today, today);
+  const hour = clamp(int(body.hour, 12), 0, 23);
+  const extra = [db.prepare('INSERT INTO workouts (user_id, date, hour, reps, total, mini, xp, minutes, kind, cid, created_at) VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)')
+    .bind(uid, date, hour, '{}', r.xp, c.minutes, body.type, cid, Date.now())];
+  if (r.gems) extra.push(ledger(db, uid, r.gems, r.bonus ? 'cardio+milestone' : 'cardio'));
+  await saveUser(db, u, r.ch, extra);
+  if (r.xp) await addLeagueXp(db, u, r.xp, Date.now(), offset(env));
+  let friendStreaks = [];
+  if (r.streakUp) friendStreaks = await onFirstWorkoutOfDay(env, ctx, u, today);
+  const newBadges = await badges(env, u);
+  return { user: publicUser(u, today), event, badges: newBadges, drops, petBack, trimmed: c.trimmed,
+    entry: { cid, type: body.type, minutes: c.minutes, xp: r.xp, date },
+    result: { xp: r.xp, gems: r.gems, streakUp: r.streakUp, bonus: r.bonus, boosted: r.boosted, friendStreaks } };
+});
+
+route('GET', '/api/cardio', async ({ env, uid, url }) => {
+  const today = checkToday(url.searchParams.get('today'));
+  const { results } = await env.DB.prepare("SELECT cid, kind AS type, minutes, xp, date FROM workouts WHERE user_id = ? AND kind != '' AND date >= ? ORDER BY created_at DESC LIMIT 50")
+    .bind(uid, addDays(today, -30)).all();
+  return { entries: results.filter(e => CARDIO[e.type]) };
 });
 
 // 好友連勝 + 通知還沒動的好友（社交壓力）
@@ -290,7 +338,8 @@ route('GET', '/api/history', async ({ env, uid, url }) => {
   const today = checkToday(url.searchParams.get('today'));
   const from = addDays(today, -clamp(int(url.searchParams.get('days'), 35), 1, 400));
   const { results } = await env.DB.prepare(`SELECT date, SUM(CASE WHEN mini != ? THEN 1 ELSE 0 END) AS sessions, SUM(total) AS total, SUM(xp) AS xp,
-    SUM(CASE WHEN mini != ? AND minutes >= ? THEN 1 ELSE 0 END) AS long, SUM(minutes) AS minutes
+    SUM(CASE WHEN mini != ? AND minutes >= ? THEN 1 ELSE 0 END) AS long, SUM(minutes) AS minutes,
+    SUM(CASE WHEN kind != '' THEN minutes ELSE 0 END) AS cardio
     FROM workouts WHERE user_id = ? AND date >= ? GROUP BY date`).bind(PARTIAL, PARTIAL, GOAL_MIN, uid, from).all();
   const totals = await env.DB.prepare('SELECT COUNT(*) AS sessions, COALESCE(SUM(total),0) AS reps FROM workouts WHERE user_id = ? AND mini != ?').bind(uid, PARTIAL).first();
   const w = await env.DB.prepare('SELECT date, kg, body_fat AS bodyFat, source FROM weights WHERE user_id = ? ORDER BY date DESC LIMIT 120').bind(uid).all();

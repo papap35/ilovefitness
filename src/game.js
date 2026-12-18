@@ -1,5 +1,6 @@
 // 遊戲規則（純函式，方便測試）
 import { addDays, diffDays, clamp, hashStr } from './util.js';
+import { STREAK_GEMS } from '../public/cardio.js';
 
 export const TIERS = ['青銅', '白銀', '黃金', '藍寶石', '紅寶石', '翡翠', '紫水晶', '珍珠', '黑曜石', '鑽石'];
 export const TIER_ICONS = ['🥉', '🥈', '🥇', '💙', '❤️', '💚', '💜', '🤍', '🖤', '💎'];
@@ -74,25 +75,44 @@ export function award(u, today, { total, mini = false, partial = false, sessions
   else if (partial || sessionsToday > 0) xp = Math.round(total * 0.5);
   else xp = total + (mini ? 10 : 30);
 
-  if (!partial && u.last_done !== today) {
-    const streak = u.last_done === addDays(today, -1) ? u.streak + 1 : 1;
-    ch.streak = streak;
-    ch.last_done = today;
-    ch.best_streak = Math.max(u.best_streak, streak);
-    streakUp = true;
-    xp += Math.min(streak, 30);
-    gems += mini ? 5 : 15;
-    if (MILESTONES.includes(streak)) {
-      gems += streak * 5;
-      bonus = `🏆 ${streak} 天里程碑！獎勵 💎 ${streak * 5}`;
-      if (streak === 7 && u.freezes < MAX_FREEZES) { ch.freezes = u.freezes + 1; bonus += '＋🧊 連勝凍結 1 個'; }
-    }
-    if (u.lost_streak && streak > u.lost_streak) {
-      bonus ||= `你超越了之前斷掉的 ${u.lost_streak} 天連勝！`;
-      ch.lost_streak = 0;
-    }
+  if (!partial) {
+    const up = streakUpFor(u, today, mini ? 5 : 15);
+    Object.assign(ch, up.ch); xp += up.xp; gems += up.gems; bonus = up.bonus; streakUp = up.streakUp;
   }
   if (!partial && xp > 0 && u.xp_boost > 0) { xp *= 2; ch.xp_boost = u.xp_boost - 1; boosted = true; }
+  ch.xp = u.xp + xp;
+  ch.gems = u.gems + gems;
+  return { ch, xp, gems, streakUp, bonus, boosted };
+}
+
+/** 今天第一次運動：連勝 +1、里程碑獎勵（重訓和有氧共用） */
+export function streakUpFor(u, today, gemsOnUp) {
+  const ch = {};
+  if (u.last_done === today) return { ch, xp: 0, gems: 0, bonus: null, streakUp: false };
+  const streak = u.last_done === addDays(today, -1) ? u.streak + 1 : 1;
+  Object.assign(ch, { streak, last_done: today, best_streak: Math.max(u.best_streak, streak) });
+  let gems = gemsOnUp, bonus = null;
+  if (MILESTONES.includes(streak)) {
+    gems += streak * 5;
+    bonus = `🏆 ${streak} 天里程碑！獎勵 💎 ${streak * 5}`;
+    if (streak === 7 && u.freezes < MAX_FREEZES) { ch.freezes = u.freezes + 1; bonus += '＋🧊 連勝凍結 1 個'; }
+  }
+  if (u.lost_streak && streak > u.lost_streak) {
+    bonus ||= `你超越了之前斷掉的 ${u.lost_streak} 天連勝！`;
+    ch.lost_streak = 0;
+  }
+  return { ch, xp: Math.min(streak, 30), gems, bonus, streakUp: true };
+}
+
+/** 有氧紀錄的獎勵：經驗照分鐘（上限在 cardio.js 先算好），記今天的才算連勝 */
+export function cardioAward(u, today, date, { xp, minutes }) {
+  const ch = {};
+  let gems = 0, bonus = null, streakUp = false, boosted = false;
+  if (date === today) {
+    const up = streakUpFor(u, today, STREAK_GEMS(minutes));
+    Object.assign(ch, up.ch); xp += up.xp; gems += up.gems; bonus = up.bonus; streakUp = up.streakUp;
+  }
+  if (xp > 0 && u.xp_boost > 0) { xp *= 2; ch.xp_boost = u.xp_boost - 1; boosted = true; }
   ch.xp = u.xp + xp;
   ch.gems = u.gems + gems;
   return { ch, xp, gems, streakUp, bonus, boosted };

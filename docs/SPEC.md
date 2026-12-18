@@ -88,6 +88,19 @@
 - 難度是「輕鬆」時（約 15 分鐘）提醒換成普通以上
 - 完成畫面顯示「本週 333：第 N 天」
 
+### 4.2.2 有氧紀錄（`public/cardio.js`）
+
+- 手動記：🚶 快走、🏃 慢跑、🚴 騎車、🏊 游泳、💃 其他有氧，首頁「做了別的運動？」→ 記錄有氧
+- **分鐘數：** 每筆 10～180 分鐘；同一天的有氧加起來最多 180 分鐘（超過的部分不記，會告知）
+- **哪一天：** 只能記今天或昨天（補記）
+- **經驗：** 每分鐘 快走 1.5、騎車 2、其他 2、慢跑 2.5、游泳 2.5；同一天有氧經驗最多 300。雙倍經驗券有效
+- **連勝：** 記今天的才算；今天第一次運動就 +1，送 💎 15（滿 20 分鐘）或 5，里程碑照常。補記昨天只有經驗，不會補回斷掉的連勝
+- **333：** 單筆滿 30 分鐘就算那天一次
+- **掉落：** 滿 30 分鐘跟完整訓練一樣，其他跟急救版一樣；記今天的也算麻吉的「你回來了」
+- **不會重複：** 每筆有前端產生的編號（`cid`），重試或離線補送只記一次
+- 有氧不算進重訓的「今天第幾次」，之後再做重訓經驗不會減半
+- 目前不能刪除或修改已經記下的紀錄
+
 ### 4.3 鑽石 💎
 
 | 來源 | 數量 |
@@ -229,7 +242,7 @@
 |---|---|
 | `users` | 帳號、經驗、鑽石、連勝、個人資料、造型、麻吉（`pets`）、背包（`inventory`） |
 | `sessions` | 登入 session |
-| `workouts` | 每次訓練（次數 JSON、經驗、是否急救／放棄、`minutes` 練了幾分鐘） |
+| `workouts` | 每次訓練（次數 JSON、經驗、是否急救／放棄、`minutes` 練了幾分鐘）；有氧也在這裡（`kind` 種類、`cid` 防重複） |
 | `weights` | 體重、體脂、來源 |
 | `friendships`、`pokes`、`inbox` | 社交 |
 | `quest_claims` | 每日任務領取 |
@@ -244,7 +257,7 @@
 | 範圍 | 路徑 |
 |---|---|
 | 帳號 | `GET/PATCH/DELETE /me`、`POST /me/import`、`POST /auth/google`、`POST /auth/logout`、`GET /config` |
-| 訓練 | `POST /workouts`、`GET /history`、`POST /weights` |
+| 訓練 | `POST /workouts`、`POST /cardio`、`GET /cardio`、`GET /history`、`POST /weights` |
 | 每日 | `POST /checkin`、`GET /quests`、`POST /quests/claim` |
 | 商店 | `GET /shop`、`POST /shop/buy`、`POST /cosmetics/equip` |
 | 好友 | `GET /friends`、`POST /friends/request`、`/respond`、`/remove`、`/poke`、`GET /leaderboard/friends` |
