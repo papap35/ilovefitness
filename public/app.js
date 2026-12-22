@@ -19,6 +19,39 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
+/* ================= 保險：舊的 index.html ＋ 新的 app.js ================= */
+// 手機有時會拿到快取的舊 HTML（沒有 #shell、#navbar），新程式找不到就整個當掉、按鈕全部按不了。
+// 缺什麼就自己補上，舊 HTML 也能正常運作。
+(function ensureShell() {
+  let shell = document.getElementById('shell');
+  if (!shell) {
+    shell = document.createElement('div'); shell.id = 'shell';
+    document.body.prepend(shell);
+  }
+  for (const id of ['app', 'navbar', 'modal', 'toast']) {
+    const el = document.getElementById(id) || Object.assign(document.createElement('div'), { id });
+    if (el.parentElement !== shell) shell.appendChild(el);
+  }
+})();
+
+// 真的出錯時不要默默按不動：顯示錯誤和重新載入按鈕（截圖給開發者看）
+function showCrash(msg) {
+  if (document.getElementById('crash')) return;
+  const d = document.createElement('div');
+  d.id = 'crash';
+  d.innerHTML = `<b>😵 麻吉當機了</b><div class="small">${String(msg).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).slice(0, 200)}</div>`;
+  const b = document.createElement('button');
+  b.className = 'btn small'; b.textContent = '重新載入';
+  b.onclick = async () => {
+    try { for (const r of await navigator.serviceWorker?.getRegistrations?.() || []) await r.update(); } catch { /* 不支援 */ }
+    location.reload();
+  };
+  d.appendChild(b);
+  document.body.appendChild(d);
+}
+addEventListener('error', e => { if (!e.filename || !e.filename.startsWith(location.origin)) return; /* 別人的程式（Google 登入）不算 */ showCrash(e.message || e.error); });
+addEventListener('unhandledrejection', e => { if (e.reason?.status !== undefined) return; /* API 錯誤自己會處理 */ console.error(e.reason); });
+
 /* ================= 狀態 ================= */
 const KEY = 'ilf-state-v1';
 const DEFAULTS = {

@@ -1,5 +1,5 @@
 // 麻吉健身 Service Worker：離線快取 + 背景提醒
-const VERSION = 'ilf-v11';
+const VERSION = 'ilf-v12';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'badges.js', 'coach.js', 'pets.js', 'plan.js', 'week.js', 'cardio.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
@@ -16,7 +16,8 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    // cache: 'no-cache'：不要拿瀏覽器快取裡的舊檔（新舊 HTML/JS 混用會讓整個 App 當掉）
+    fetch(e.request.mode === 'navigate' ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(e.request, { cache: 'no-cache' })).then(res => {
       const copy = res.clone();
       caches.open(VERSION).then(c => c.put(e.request, copy));
       return res;

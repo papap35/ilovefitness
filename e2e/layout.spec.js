@@ -152,6 +152,30 @@ test.describe('每週 333', () => {
   });
 });
 
+test.describe('新舊檔案混用', () => {
+  test('手機拿到快取的舊 index.html（沒有 #shell、#navbar），新程式也要能按', async ({ page }) => {
+    // PR #4 以前的 index.html
+    const old = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#58cc02"><link rel="manifest" href="manifest.webmanifest">
+<title>麻吉健身</title><link rel="stylesheet" href="style.css"></head>
+<body><div id="app"></div><div id="modal"></div><div id="toast"></div><script src="app.js" type="module"></script></body></html>`;
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await prepare(page, guestState());
+    await page.route(u => new URL(u).pathname === '/', r => r.fulfill({ body: old, contentType: 'text/html' }));
+    await page.goto('/');
+    await expect(page.locator('[data-act=start]')).toBeVisible();
+    await expect(page.locator('#crash')).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await page.locator('nav.tabs [data-v=me]').click();
+    await expect(page.locator('nav.tabs [data-v=me].on')).toBeVisible();
+    await page.locator('nav.tabs [data-v=home]').click();
+    await page.locator('[data-act=cardio-open]').click();
+    await expect(page.locator('#cardio')).toBeVisible();
+    await expectNoLayoutBreak(page, '03f-old-index');
+  });
+});
+
 test.describe('測試環境', () => {
   test('畫面上方有「測試環境」標示、標題加 🧪，正式站沒有', async ({ page }) => {
     await prepare(page, guestState());

@@ -5,8 +5,19 @@
   Permissions-Policy: accelerometer=(self), gyroscope=(self), screen-wake-lock=(self), camera=(), microphone=(), geolocation=(), payment=()
   Content-Security-Policy: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
-/sw.js
+/index.html
   Cache-Control: no-cache
 
-/index.html
+# sw.js 也包含在 /*.js 裡
+# 首頁網址是 / 不是 /index.html，也要每次確認；程式和樣式也是（有新版才重新下載），避免新舊檔案混用
+/
+  Cache-Control: no-cache
+
+/*.js
+  Cache-Control: no-cache
+
+/*.css
+  Cache-Control: no-cache
+
+/manifest.webmanifest
   Cache-Control: no-cache
